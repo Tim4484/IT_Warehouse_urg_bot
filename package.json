@@ -1,0 +1,17 @@
+{
+  "name": "warehouse-telegram-bot",
+  "version": "1.0.0",
+  "description": "Telegram бот для складского учёта ТМЦ",
+  "main": "src/bot.js",
+  "scripts": {
+    "start": "node src/bot.js",
+    "dev": "node --watch src/bot.js",
+    "build": "node --check src/bot.js && node --check src/database.js && node --check src/seed.js && node --check src/config.js && node --check src/models/nomenclature.js && node --check src/models/departments.js && node --check src/models/transactions.js && node --check src/utils/helpers.js && echo '✅ Все файлы прошли проверку синтаксиса'",
+    "seed": "node src/seed.js"
+  },
+  "dependencies": {
+    "better-sqlite3": "^11.7.0",
+    "dotenv": "^16.4.7",
+    "telegraf": "^4.16.3"
+  }
+}
