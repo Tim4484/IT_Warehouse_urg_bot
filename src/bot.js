@@ -699,9 +699,12 @@ bot.action('receipt_search_item', (ctx) => {
 
 // Удаление товара: выбор
 bot.action(/delete_item_(\d+)/, async (ctx) => {
-  const dw = ctx.session.deleteWizard;
-  if (!dw) return ctx.answerCbQuery();
+  // Инициализируем deleteWizard если его нет
+  if (!ctx.session.deleteWizard) {
+    ctx.session.deleteWizard = { step: 'select', type: 'item' };
+  }
   
+  const dw = ctx.session.deleteWizard;
   const itemId = parseInt(ctx.match[1]);
   const item = await nomenclatureModel.getItemById(itemId);
   if (!item) { ctx.answerCbQuery('❌ Не найден'); return; }
@@ -728,10 +731,15 @@ bot.action(/delete_item_(\d+)/, async (ctx) => {
 // Удаление товара: подтверждение
 bot.action(/confirm_delete_(\d+)/, async (ctx) => {
   const dw = ctx.session.deleteWizard;
-  if (!dw || dw.step !== 'confirm') return ctx.answerCbQuery();
+  if (!dw) return ctx.answerCbQuery();
   
   const itemId = parseInt(ctx.match[1]);
   const item = dw.selectedItem;
+  
+  if (!item) {
+    ctx.answerCbQuery('❌ Товар не выбран');
+    return;
+  }
   
   try {
     await nomenclatureModel.deleteItem(itemId);
@@ -758,9 +766,12 @@ bot.action('cancel_delete', (ctx) => {
 
 // Удаление подразделения: выбор
 bot.action(/delete_dept_(\d+)/, async (ctx) => {
-  const dw = ctx.session.deleteWizard;
-  if (!dw) return ctx.answerCbQuery();
+  // Инициализируем deleteWizard если его нет
+  if (!ctx.session.deleteWizard) {
+    ctx.session.deleteWizard = { step: 'select', type: 'dept' };
+  }
   
+  const dw = ctx.session.deleteWizard;
   const deptId = parseInt(ctx.match[1]);
   const dept = await departmentsModel.getDepartmentById(deptId);
   if (!dept) { ctx.answerCbQuery('❌ Не найдено'); return; }
@@ -785,10 +796,15 @@ bot.action(/delete_dept_(\d+)/, async (ctx) => {
 // Удаление подразделения: подтверждение
 bot.action(/confirm_delete_dept_(\d+)/, async (ctx) => {
   const dw = ctx.session.deleteWizard;
-  if (!dw || dw.step !== 'confirm') return ctx.answerCbQuery();
+  if (!dw) return ctx.answerCbQuery();
   
   const deptId = parseInt(ctx.match[1]);
   const dept = dw.selectedDept;
+  
+  if (!dept) {
+    ctx.answerCbQuery('❌ Подразделение не выбрано');
+    return;
+  }
   
   try {
     await departmentsModel.deleteDepartment(deptId);
