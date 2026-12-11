@@ -23,10 +23,32 @@ function getItemById(id) {
 }
 
 /**
- * Получить все товары (популярные первыми)
+ * Получить все товары (популярные первыми, потом по алфавиту)
  */
 function getAllItems() {
   return db.prepare('SELECT * FROM nomenclature ORDER BY is_popular DESC, name ASC').all();
+}
+
+/**
+ * Получить товары для wizard (передача ТМЦ)
+ * Порядок: закреплённые → самые расходуемые → остальные
+ */
+function getItemsForWizard() {
+  // Получаем все товары с суммарным расходом
+  const items = db.prepare(`
+    SELECT 
+      n.*,
+      COALESCE(SUM(t.quantity), 0) as total_expense
+    FROM nomenclature n
+    LEFT JOIN transactions t ON t.item_id = n.id
+    GROUP BY n.id
+    ORDER BY 
+      n.is_popular DESC,
+      total_expense DESC,
+      n.name ASC
+  `).all();
+  
+  return items;
 }
 
 /**
@@ -89,6 +111,7 @@ module.exports = {
   searchNomenclature,
   getItemById,
   getAllItems,
+  getItemsForWizard,
   getPopularItems,
   addItem,
   updateItemQuantity,

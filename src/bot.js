@@ -85,12 +85,29 @@ function getCancelButton() {
 // INLINE КЛАВИАТУРЫ ДЛЯ WIZARD
 // ==========================================
 
-// Список товаров (максимум 4 на странице, популярные первыми)
+// Список товаров (закреплённые сверху + 3 ходовых, далее пагинация по 4)
 function getItemButtons(items, page = 0) {
-  const perPage = 4; // Максимум 4 позиции
-  const start = page * perPage;
-  const pageItems = items.slice(start, start + perPage);
-  const totalPages = Math.ceil(items.length / perPage);
+  // Разделяем: закреплённые и обычные
+  const pinned = items.filter(i => i.is_popular);
+  const regular = items.filter(i => !i.is_popular);
+
+  // На первой странице: все закреплённые + до 3 обычных (чтобы всего было 4)
+  // На остальных: по 4 обычных
+  let pageItems;
+  let totalPages;
+
+  if (page === 0) {
+    const regularOnFirstPage = Math.max(0, 4 - pinned.length);
+    pageItems = [...pinned, ...regular.slice(0, regularOnFirstPage)];
+    const remainingRegular = regular.slice(regularOnFirstPage);
+    totalPages = 1 + Math.ceil(remainingRegular.length / 4);
+  } else {
+    const regularOnFirstPage = Math.max(0, 4 - pinned.length);
+    const remainingRegular = regular.slice(regularOnFirstPage);
+    const start = (page - 1) * 4;
+    pageItems = remainingRegular.slice(start, start + 4);
+    totalPages = 1 + Math.ceil(remainingRegular.length / 4);
+  }
 
   const buttons = pageItems.map(item => {
     const pin = item.is_popular ? '📌 ' : '';
@@ -168,17 +185,22 @@ function getConfirmButtons() {
 // ==========================================
 
 function buildItemSelectionMessage(items, page = 0) {
-  const perPage = 4;
-  const start = page * perPage;
-  const totalPages = Math.ceil(items.length / perPage);
+  const pinned = items.filter(i => i.is_popular);
+  const regular = items.filter(i => !i.is_popular);
+  const regularOnFirstPage = Math.max(0, 4 - pinned.length);
+  const remainingRegular = regular.slice(regularOnFirstPage);
+  const totalPages = 1 + Math.ceil(remainingRegular.length / 4);
   
-  // Проверяем есть ли закреплённые
-  const hasPopular = items.some(i => i.is_popular);
-  const header = hasPopular ? '📌 Закреплённые товары вверху списка\n\n' : '';
+  let header = '';
+  if (pinned.length > 0) {
+    header = `📌 Закреплённые вверху, далее по расходу\n\n`;
+  } else {
+    header = `🔥 Сначала самые расходуемые\n\n`;
+  }
   
   return `📦 <b>Выберите товар</b>\n\n` +
     header +
-    `Стр. ${page + 1} из ${totalPages || 1} (всего: ${items.length})`;
+    `Стр. ${page + 1} из ${totalPages} (всего: ${items.length})`;
 }
 
 function buildQuantityMessage(item) {
@@ -245,7 +267,8 @@ bot.help((ctx) => {
 // ==========================================
 
 bot.hears('📦 Передать ТМЦ', async (ctx) => {
-  const items = nomenclatureModel.getAllItems();
+  // Используем умную сортировку: закреплённые → самые расходуемые → остальные
+  const items = nomenclatureModel.getItemsForWizard();
   
   if (items.length === 0) {
     ctx.reply('📭 Номенклатура пуста. Добавьте товары через /additem');
@@ -500,23 +523,7 @@ bot.command('receive', async (ctx) => {
   );
 });
 
-// Перезаполнение БД
-bot.command('seed', (ctx) => {
-  if (!isOwner(ctx)) return;
-  
-  try {
-    autoSeed();
-    const itemCount = db.prepare('SELECT COUNT(*) as count FROM nomenclature').get().count;
-    const deptCount = db.prepare('SELECT COUNT(*) as count FROM departments').get().count;
-    ctx.reply(
-      `✅ БД заполнена!\n\n` +
-      `📦 Товаров: ${itemCount}\n` +
-      `🏢 Подразделений: ${deptCount}`
-    );
-  } catch (err) {
-    ctx.reply('❌ Ошибка: ' + err.message);
-  }
-});
+
 
 // ==========================================
 // CALLBACK: ВЫБОР ТОВАРА (передача)
@@ -547,7 +554,7 @@ bot.action(/items_page_(\d+)/, (ctx) => {
   const page = parseInt(ctx.match[1]);
   wiz.itemPage = page;
   ctx.answerCbQuery();
-  const items = nomenclatureModel.getAllItems();
+  const items = nomenclatureModel.getItemsForWizard();
   ctx.editMessageText(
     buildItemSelectionMessage(items, page),
     { parse_mode: 'HTML', ...getItemButtons(items, page) }
@@ -568,7 +575,7 @@ bot.action('back_to_items', (ctx) => {
   if (!wiz) return ctx.answerCbQuery();
   wiz.step = 'select_item';
   ctx.answerCbQuery();
-  const items = nomenclatureModel.getAllItems();
+  const items = nomenclatureModel.getItemsForWizard();
   ctx.editMessageText(
     buildItemSelectionMessage(items, 0),
     { parse_mode: 'HTML', ...getItemButtons(items, 0) }
@@ -1113,7 +1120,7 @@ bot.action('show_all_items', (ctx) => {
   wiz.step = 'select_item';
   wiz.itemPage = 0;
   ctx.answerCbQuery();
-  const items = nomenclatureModel.getAllItems();
+  const items = nomenclatureModel.getItemsForWizard();
   ctx.editMessageText(
     buildItemSelectionMessage(items, 0),
     { parse_mode: 'HTML', ...getItemButtons(items, 0) }
@@ -1211,95 +1218,6 @@ bot.catch((err, ctx) => {
   console.error('Bot error:', err);
   ctx.reply('⚠️ Произошла ошибка. Попробуйте ещё раз или нажмите ❌ Отмена').catch(() => {});
 });
-
-// ==========================================
-// АВТОЗАПОЛНЕНИЕ БД ПРИ СТАРТЕ
-// ==========================================
-
-function autoSeed() {
-  const itemCount = db.prepare('SELECT COUNT(*) as count FROM nomenclature').get().count;
-  const deptCount = db.prepare('SELECT COUNT(*) as count FROM departments').get().count;
-
-  if (itemCount === 0 && deptCount === 0) {
-    console.log('🌱 БД пуста — запускаю автозаполнение...');
-    
-    // Подразделения
-    const departments = [
-      'Буровая бригада №1', 'Буровая бригада №2', 'Буровая бригада №3',
-      'Буровая бригада №4', 'Буровая бригада №5', 'Буровая бригада №6',
-      'Буровая бригада №7', 'Буровая бригада №8', 'Буровая бригада №9',
-      'Буровая бригада №10', 'Буровая бригада №11', 'Буровая бригада №12',
-      'Буровая бригада №14', 'Буровая бригада №15', 'Буровая бригада №16',
-      'Буровая бригада №18', 'Буровая бригада №19', 'Буровая бригада №20',
-      'Буровая бригада №21', 'Буровая бригада №22', 'Буровая бригада №23',
-      'Буровая бригада №24',
-      'Цех №1', 'Цех №2', 'Цех №3',
-      'Отдел снабжения', 'Бухгалтерия', 'Транспортный цех',
-      'Ремонтная служба', 'Администрация', 'Электроцех',
-    ];
-
-    const insertDept = db.prepare('INSERT OR IGNORE INTO departments (name) VALUES (?)');
-    const insertDepts = db.transaction((depts) => {
-      for (const dept of depts) insertDept.run(dept);
-    });
-    insertDepts(departments);
-    console.log(`  ✅ Подразделений: ${departments.length}`);
-
-    // Товары
-    const items = [
-      { name: 'Тонер картридж TK-1200', qty: 150 },
-      { name: 'Тонер картридж TK-1170', qty: 100 },
-      { name: 'Тонер картридж TK-3200', qty: 5 },
-      { name: 'Болт М10х50', qty: 500 },
-      { name: 'Болт М12х60', qty: 300 },
-      { name: 'Гайка М10', qty: 800 },
-      { name: 'Гайка М12', qty: 600 },
-      { name: 'Шайба 10', qty: 1000 },
-      { name: 'Шайба 12', qty: 900 },
-      { name: 'Масло моторное 5W-40', qty: 200 },
-      { name: 'Масло гидравлическое HLP-46', qty: 150 },
-      { name: 'Фильтр масляный', qty: 30 },
-      { name: 'Фильтр воздушный', qty: 25 },
-      { name: 'Ремень приводной А-1200', qty: 15 },
-      { name: 'Ремень приводной Б-2000', qty: 10 },
-      { name: 'Подшипник 6205', qty: 40 },
-      { name: 'Подшипник 6208', qty: 35 },
-      { name: 'Подшипник 6310', qty: 20 },
-      { name: 'Кабель ВВГ 3х2.5', qty: 500 },
-      { name: 'Кабель ВВГ 3х4', qty: 300 },
-      { name: 'Автомат 16А', qty: 50 },
-      { name: 'Автомат 25А', qty: 40 },
-      { name: 'Лампа LED 12Вт', qty: 100 },
-      { name: 'Перчатки х/б', qty: 200 },
-      { name: 'Перчатки нитриловые', qty: 300 },
-      { name: 'Респиратор FFP2', qty: 150 },
-      { name: 'Очки защитные', qty: 50 },
-      { name: 'Каска защитная', qty: 30 },
-      { name: 'Бумага А4 80г', qty: 100 },
-      { name: 'Картридж HP 85A', qty: 10 },
-      { name: 'Смазка WD-40 400мл', qty: 60 },
-      { name: 'Лента изоляционная', qty: 80 },
-      { name: 'Электроды УОНИ 3мм', qty: 50 },
-      { name: 'Электроды МР-3 4мм', qty: 40 },
-      { name: 'Круг отрезной 125мм', qty: 100 },
-      { name: 'Круг отрезной 230мм', qty: 60 },
-      { name: 'Круг зачистной 125мм', qty: 80 },
-    ];
-
-    const insertItem = db.prepare('INSERT OR IGNORE INTO nomenclature (name, unit, quantity) VALUES (?, ?, ?)');
-    const insertItems = db.transaction((items) => {
-      for (const item of items) insertItem.run(item.name, 'шт', item.qty);
-    });
-    insertItems(items);
-    console.log(`  ✅ Товаров: ${items.length}`);
-    console.log('✅ Автозаполнение завершено!');
-  } else {
-    console.log(`📦 БД уже заполнена: ${itemCount} товаров, ${deptCount} подразделений`);
-  }
-}
-
-// Запускаем автозаполнение
-autoSeed();
 
 bot.launch().then(() => {
   console.log('✅ Бот запущен!');
