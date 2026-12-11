@@ -889,7 +889,7 @@ bot.on('text', async (ctx) => {
     return;
   }
 
-  // === Поиск подразделения ===
+  // === Поиск подразделения (из режима поиска) ===
   if (ctx.session.wizard?.step === 'typing_dept_search') {
     const results = departmentsModel.searchDepartments(text, 8);
     if (results.length === 0) {
@@ -899,6 +899,37 @@ bot.on('text', async (ctx) => {
     ctx.session.wizard.step = 'select_department';
     const buttons = results.map(dept => [Markup.button.callback(dept.name, `pick_dept_${dept.id}`)]);
     buttons.push([Markup.button.callback('📋 Все подразделения', 'show_all_depts')]);
+    buttons.push([Markup.button.callback('❌ Отмена', 'cancel_wizard')]);
+    ctx.reply(`🔍 Найдено: <b>${results.length}</b>`, { parse_mode: 'HTML', ...Markup.inlineKeyboard(buttons) });
+    return;
+  }
+
+  // === Автоматический поиск подразделения при вводе текста на шаге select_department ===
+  if (ctx.session.wizard?.step === 'select_department') {
+    const results = departmentsModel.searchDepartments(text, 8);
+    if (results.length === 0) {
+      ctx.reply(`😔 Ничего не найдено по "${escapeHtml(text)}". Попробуйте другое название:`);
+      return;
+    }
+    const buttons = results.map(dept => [Markup.button.callback(dept.name, `pick_dept_${dept.id}`)]);
+    buttons.push([Markup.button.callback('📋 Все подразделения', 'show_all_depts')]);
+    buttons.push([Markup.button.callback('❌ Отмена', 'cancel_wizard')]);
+    ctx.reply(`🔍 Найдено: <b>${results.length}</b>`, { parse_mode: 'HTML', ...Markup.inlineKeyboard(buttons) });
+    return;
+  }
+
+  // === Автоматический поиск товара при вводе текста на шаге select_item ===
+  if (ctx.session.wizard?.step === 'select_item') {
+    const results = nomenclatureModel.searchNomenclature(text, 8);
+    if (results.length === 0) {
+      ctx.reply(`😔 Ничего не найдено по "${escapeHtml(text)}". Попробуйте другое название:`);
+      return;
+    }
+    const buttons = results.map(item => {
+      const pin = item.is_popular ? '📌 ' : '';
+      return [Markup.button.callback(`${pin}${item.name} (${item.quantity} ${item.unit})`, `pick_item_${item.id}`)];
+    });
+    buttons.push([Markup.button.callback('📋 Все товары', 'show_all_items')]);
     buttons.push([Markup.button.callback('❌ Отмена', 'cancel_wizard')]);
     ctx.reply(`🔍 Найдено: <b>${results.length}</b>`, { parse_mode: 'HTML', ...Markup.inlineKeyboard(buttons) });
     return;
@@ -965,7 +996,7 @@ bot.on('text', async (ctx) => {
     return;
   }
 
-  // === Поступление: поиск товара ===
+  // === Поступление: поиск товара (из режима поиска) ===
   if (ctx.session.receiptWizard?.step === 'typing_search') {
     const results = nomenclatureModel.searchNomenclature(text, 8);
     if (results.length === 0) {
@@ -974,6 +1005,20 @@ bot.on('text', async (ctx) => {
     }
     ctx.session.receiptWizard.step = 'select_item';
     const buttons = results.map(item => [Markup.button.callback(item.name, `receipt_item_${item.id}`)]);
+    buttons.push([Markup.button.callback('❌ Отмена', 'cancel_wizard')]);
+    ctx.reply(`🔍 Найдено: <b>${results.length}</b>`, { parse_mode: 'HTML', ...Markup.inlineKeyboard(buttons) });
+    return;
+  }
+
+  // === Поступление: автоматический поиск при вводе текста ===
+  if (ctx.session.receiptWizard?.step === 'select_item') {
+    const results = nomenclatureModel.searchNomenclature(text, 8);
+    if (results.length === 0) {
+      ctx.reply(`😔 Ничего не найдено по "${escapeHtml(text)}". Попробуйте другое название:`);
+      return;
+    }
+    const buttons = results.map(item => [Markup.button.callback(item.name, `receipt_item_${item.id}`)]);
+    buttons.push([Markup.button.callback('📋 Все товары', 'show_all_receipt_items')]);
     buttons.push([Markup.button.callback('❌ Отмена', 'cancel_wizard')]);
     ctx.reply(`🔍 Найдено: <b>${results.length}</b>`, { parse_mode: 'HTML', ...Markup.inlineKeyboard(buttons) });
     return;
@@ -1068,6 +1113,20 @@ bot.action('show_all_depts', (ctx) => {
   ctx.editMessageText(
     buildDeptSelectionMessage(wiz.selectedItem, wiz.quantity, depts, 0),
     { parse_mode: 'HTML', ...getDeptButtons(depts, 0) }
+  );
+});
+
+// Показать все товары при поступлении (callback)
+bot.action('show_all_receipt_items', (ctx) => {
+  const rw = ctx.session.receiptWizard;
+  if (!rw) return ctx.answerCbQuery();
+  rw.step = 'select_item';
+  rw.itemPage = 0;
+  ctx.answerCbQuery();
+  const items = nomenclatureModel.getAllItems();
+  ctx.editMessageText(
+    `📥 <b>Поступление на склад</b>\n\nВыберите товар:`,
+    { parse_mode: 'HTML', ...getReceiptItemButtons(items, 0) }
   );
 });
 
