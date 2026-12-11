@@ -76,17 +76,24 @@ npm install
 
 Напишите боту [@userinfobot](https://t.me/userinfobot) — он покажет ваш числовой ID.
 
-### 5. Настройка .env
+### 5. Настройка PostgreSQL (Railway)
 
-Скопируйте `.env.example` в `.env` и заполните:
+1. В Railway нажмите **"+ New"** → **"Database"** → **"PostgreSQL"**
+2. Railway автоматически создаст базу и добавит переменную `DATABASE_URL`
+3. Скопируйте `DATABASE_URL` из переменных базы
 
-```env
+### 6. Настройка .env
+
+Добавьте переменные в Railway (Settings → Variables):
+
+```
 BOT_TOKEN=1234567890:ABCdefGHIjklMNOpqrsTUVwxyz
 MONITORING_CHAT_ID=-1001234567890
 OWNER_ID=123456789
+DATABASE_URL=postgresql://user:password@host:port/database
 ```
 
-### 6. Начальное заполнение базы данных (опционально)
+### 7. Начальное заполнение базы данных (опционально)
 
 ```bash
 node src/seed.js
@@ -96,7 +103,7 @@ node src/seed.js
 - `/additems` — массовое добавление товаров списком
 - `/adddepts` — массовое добавление подразделений списком
 
-### 7. Запуск
+### 8. Запуск
 
 ```bash
 # Продакшн

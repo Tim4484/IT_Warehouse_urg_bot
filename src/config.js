@@ -5,6 +5,9 @@ module.exports = {
   MONITORING_CHAT_ID: process.env.MONITORING_CHAT_ID,
   OWNER_ID: process.env.OWNER_ID ? parseInt(process.env.OWNER_ID) : null,
   
+  // PostgreSQL (Railway)
+  DATABASE_URL: process.env.DATABASE_URL,
+  
   // Настройки поиска
   SEARCH_RESULTS_LIMIT: 8, // Максимум результатов при поиске
   

@@ -1,39 +1,39 @@
-const db = require('../database');
+const { pool } = require('../database');
 
 /**
  * Создать запись о поступлении
  */
-function createReceipt({ itemId, itemName, quantity, receivedById, receivedByName, receivedByUsername, note = '' }) {
-  const stmt = db.prepare(`
+async function createReceipt({ itemId, itemName, quantity, receivedById, receivedByName, receivedByUsername, note = '' }) {
+  const result = await pool.query(`
     INSERT INTO receipts (item_id, item_name, quantity, received_by_id, received_by_name, received_by_username, note)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
-  `);
-  const result = stmt.run(itemId, itemName, quantity, receivedById, receivedByName, receivedByUsername, note);
-  return result.lastInsertRowid;
+    VALUES ($1, $2, $3, $4, $5, $6, $7)
+    RETURNING id
+  `, [itemId, itemName, quantity, receivedById, receivedByName, receivedByUsername, note]);
+  return result.rows[0].id;
 }
 
 /**
  * Получить поступления за период
  */
-function getReceiptsByPeriod(startDate, endDate) {
-  const stmt = db.prepare(`
+async function getReceiptsByPeriod(startDate, endDate) {
+  const result = await pool.query(`
     SELECT * FROM receipts 
-    WHERE created_at >= ? AND created_at <= ?
+    WHERE created_at >= $1 AND created_at <= $2
     ORDER BY created_at DESC
-  `);
-  return stmt.all(startDate, endDate);
+  `, [startDate, endDate]);
+  return result.rows;
 }
 
 /**
  * Получить все поступления (для экспорта)
  */
-function getAllReceipts(startDate, endDate) {
-  const stmt = db.prepare(`
+async function getAllReceipts(startDate, endDate) {
+  const result = await pool.query(`
     SELECT * FROM receipts 
-    WHERE created_at >= ? AND created_at <= ?
+    WHERE created_at >= $1 AND created_at <= $2
     ORDER BY created_at ASC
-  `);
-  return stmt.all(startDate, endDate);
+  `, [startDate, endDate]);
+  return result.rows;
 }
 
 module.exports = {
