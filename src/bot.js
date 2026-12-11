@@ -32,12 +32,21 @@ bot.use((ctx, next) => {
 // УТИЛИТЫ
 // ==========================================
 
+// Владелец — полные права (добавление/удаление товаров, подразделений, управление админами)
 function isOwner(ctx) {
+  return ctx.from.id === config.OWNER_ID;
+}
+
+// Администратор — отчёты, приёмка, остатки, экспорт (но НЕ управление товарами/подразделениями)
+function isAdmin(ctx) {
   return ctx.from.id === config.OWNER_ID || config.ADMIN_IDS.includes(ctx.from.id);
 }
 
-function isRealOwner(ctx) {
-  return ctx.from.id === config.OWNER_ID;
+// Получить меню в зависимости от роли
+function getMenu(ctx) {
+  if (isOwner(ctx)) return getOwnerMenu();
+  if (isAdmin(ctx)) return getAdminMenu();
+  return getMainMenu();
 }
 
 function escapeHtml(text) {
@@ -80,6 +89,17 @@ function getOwnerMenu() {
     ['📋 Товары списком', '📋 Подразд. списком'],
     ['📌 Закрепить товар', '📌 Снять закрепление'],
     ['🗑 Удалить товар', '🗑 Удалить подразделение'],
+    ['📥 Экспорт в CSV'],
+  ]).resize();
+}
+
+function getAdminMenu() {
+  return Markup.keyboard([
+    ['📦 Передать ТМЦ', '📥 Поступление на склад'],
+    ['📊 Мои последние передачи'],
+    ['📋 Отчёт за сегодня', '📋 Отчёт за неделю'],
+    ['📋 Отчёт за месяц', '📋 Отчёт произвольный'],
+    ['🗃 Остатки на складе'],
     ['📥 Экспорт в CSV'],
   ]).resize();
 }
@@ -197,19 +217,34 @@ function buildDeptSelectionMessage(item, qty, depts, page = 0) {
 // ==========================================
 
 bot.start((ctx) => {
-  const isOwnerUser = isOwner(ctx);
+  const isAdminUser = isAdmin(ctx);
+  let menu;
+  if (isOwner(ctx)) {
+    menu = getOwnerMenu();
+  } else if (isAdminUser) {
+    menu = getAdminMenu();
+  } else {
+    menu = getMainMenu();
+  }
+  
+  let commands = '';
+  if (isOwner(ctx)) {
+    commands = `\n🔑 Команды:\n/receive — поступление\n/report — отчёт\n/balance — остатки\n/export — CSV\n/pin — закрепить\n/unpin — снять\n/additem — товар\n/adddept — подразделение\n/deleteitem — удалить товар\n/deletedept — удалить подразделение\n/admins — администраторы\n`;
+  } else if (isAdminUser) {
+    commands = `\n🔑 Команды:\n/receive — поступление\n/report — отчёт\n/balance — остатки\n/export — CSV\n`;
+  }
+  
   ctx.reply(
-    `👋 Добро пожаловать, ${ctx.from.first_name}!\n\n🤖 Бот складского учёта ТМЦ\n\n📦 Нажмите «Передать ТМЦ»\n` +
-    (isOwnerUser ? `\n🔑 Команды:\n/receive — поступление\n/pin — закрепить\n/unpin — снять\n/report — отчёт\n/additem — товар\n/adddept — подразделение\n/deleteitem — удалить товар\n/deletedept — удалить подразделение\n/balance — остатки\n/export — CSV\n` + (isRealOwner(ctx) ? `/admins — список администраторов\n` : '') : ''),
-    isOwnerUser ? getOwnerMenu() : getMainMenu()
+    `👋 Добро пожаловать, ${ctx.from.first_name}!\n\n🤖 Бот складского учёта ТМЦ\n\n📦 Нажмите «Передать ТМЦ»\n` + commands,
+    menu
   );
 });
 
 bot.help((ctx) => {
-  const isAdminUser = isOwner(ctx);
+  const isAdminUser = isAdmin(ctx);
   ctx.reply(
     `📖 <b>Справка:</b>\n\n📦 Передать ТМЦ — оформить передачу\n📊 Мои последние передачи — история\n\n` +
-    (isAdminUser ? `🔑 <b>Команды:</b>\n/receive, /pin, /unpin, /report, /additem, /adddept, /deleteitem, /deletedept, /balance, /export\n` + (isRealOwner(ctx) ? `/admins — список администраторов\n` : '') : ''),
+    (isAdminUser ? `🔑 <b>Команды:</b>\n/receive, /report, /balance, /export\n` + (isOwner(ctx) ? `/pin, /unpin, /additem, /adddept, /deleteitem, /deletedept, /admins\n` : '') : ''),
     { parse_mode: 'HTML' }
   );
 });
@@ -226,7 +261,7 @@ bot.hears('📦 Передать ТМЦ', async (ctx) => {
 });
 
 bot.hears('📥 Поступление на склад', async (ctx) => {
-  if (!isOwner(ctx)) return;
+  if (!isAdmin(ctx)) return;
   const items = await nomenclatureModel.getAllItems();
   if (items.length === 0) { ctx.reply('📭 Номенклатура пуста.'); return; }
   ctx.session.receiptWizard = { step: 'select_item', itemPage: 0 };
@@ -251,7 +286,15 @@ bot.hears('📌 Снять закрепление', async (ctx) => {
 
 bot.hears('❌ Отмена', (ctx) => {
   resetWizard(ctx);
-  ctx.reply('❌ Отменено.', isOwner(ctx) ? getOwnerMenu() : getMainMenu());
+  let menu;
+  if (isOwner(ctx)) {
+    menu = getOwnerMenu();
+  } else if (isAdmin(ctx)) {
+    menu = getAdminMenu();
+  } else {
+    menu = getMainMenu();
+  }
+  ctx.reply('❌ Отменено.', menu);
 });
 
 bot.hears('📊 Мои последние передачи', async (ctx) => {
@@ -265,28 +308,28 @@ bot.hears('📊 Мои последние передачи', async (ctx) => {
 });
 
 bot.hears('📋 Отчёт за сегодня', async (ctx) => {
-  if (!isOwner(ctx)) return;
+  if (!isAdmin(ctx)) return;
   await sendReport(ctx, helpers.getStartOfDay(0), helpers.getEndOfDay(0), '📋 Отчёт за сегодня');
 });
 
 bot.hears('📋 Отчёт за неделю', async (ctx) => {
-  if (!isOwner(ctx)) return;
+  if (!isAdmin(ctx)) return;
   await sendReport(ctx, helpers.getStartOfDay(7), helpers.getEndOfDay(0), '📋 Отчёт за неделю');
 });
 
 bot.hears('📋 Отчёт за месяц', async (ctx) => {
-  if (!isOwner(ctx)) return;
+  if (!isAdmin(ctx)) return;
   await sendReport(ctx, helpers.getStartOfMonth(0), helpers.getEndOfDay(0), '📋 Отчёт за месяц');
 });
 
 bot.hears('📋 Отчёт произвольный', (ctx) => {
-  if (!isOwner(ctx)) return;
+  if (!isAdmin(ctx)) return;
   ctx.session.reportWizard = { step: 'start_date' };
   ctx.reply('📅 Начальная дата (ДД.ММ.ГГГГ):', getCancelButton());
 });
 
 bot.hears('🗃 Остатки на складе', async (ctx) => {
-  if (!isOwner(ctx)) return;
+  if (!isAdmin(ctx)) return;
   const items = await nomenclatureModel.getAllItems();
   if (items.length === 0) { ctx.reply('📭 Пусто.'); return; }
   let msg = '🗃 <b>Остатки:</b>\n\n';
@@ -298,7 +341,7 @@ bot.hears('🗃 Остатки на складе', async (ctx) => {
 });
 
 bot.hears('📥 Экспорт в CSV', async (ctx) => {
-  if (!isOwner(ctx)) return;
+  if (!isAdmin(ctx)) return;
   const transactions = await transactionsModel.getAllTransactions(helpers.getStartOfMonth(1), helpers.getEndOfDay(0));
   if (transactions.length === 0) { ctx.reply('📭 Нет данных.'); return; }
   const buffer = Buffer.from(helpers.toCSV(transactions), 'utf-8');
@@ -356,7 +399,7 @@ bot.hears('📋 Подразд. списком', (ctx) => {
 // ==========================================
 
 bot.command('balance', async (ctx) => {
-  if (!isOwner(ctx)) return;
+  if (!isAdmin(ctx)) return;
   const items = await nomenclatureModel.getAllItems();
   if (items.length === 0) { ctx.reply('📭 Пусто.'); return; }
   let msg = '🗃 <b>Остатки:</b>\n\n';
@@ -368,7 +411,7 @@ bot.command('balance', async (ctx) => {
 });
 
 bot.command('report', (ctx) => {
-  if (!isOwner(ctx)) return;
+  if (!isAdmin(ctx)) return;
   ctx.session.reportWizard = { step: 'start_date' };
   ctx.reply('📅 Начальная дата (ДД.ММ.ГГГГ):', getCancelButton());
 });
@@ -398,7 +441,7 @@ bot.command('adddepts', (ctx) => {
 });
 
 bot.command('export', async (ctx) => {
-  if (!isOwner(ctx)) return;
+  if (!isAdmin(ctx)) return;
   const transactions = await transactionsModel.getAllTransactions(helpers.getStartOfMonth(1), helpers.getEndOfDay(0));
   if (transactions.length === 0) { ctx.reply('📭 Нет данных.'); return; }
   const buffer = Buffer.from(helpers.toCSV(transactions), 'utf-8');
@@ -422,7 +465,7 @@ bot.command('unpin', async (ctx) => {
 });
 
 bot.command('receive', async (ctx) => {
-  if (!isOwner(ctx)) return;
+  if (!isAdmin(ctx)) return;
   const items = await nomenclatureModel.getAllItems();
   if (items.length === 0) { ctx.reply('📭 Пусто.'); return; }
   ctx.session.receiptWizard = { step: 'select_item', itemPage: 0 };
@@ -450,7 +493,7 @@ bot.command('deletedept', async (ctx) => {
 });
 
 bot.command('admins', (ctx) => {
-  if (!isRealOwner(ctx)) return;
+  if (!isOwner(ctx)) return;
   const adminList = config.ADMIN_IDS.length > 0 
     ? config.ADMIN_IDS.map(id => `• ${id}`).join('\n')
     : 'Нет администраторов';
@@ -601,7 +644,7 @@ bot.action('confirm_transfer', async (ctx) => {
   ctx.answerCbQuery('✅ Передано!');
   try { ctx.editMessageText(`✅ <b>Оформлено!</b>\n\n━━━━━━━━━━━━━━━━━━\n📋 ${escapeHtml(wiz.selectedItem.name)}\n📊 ${wiz.quantity} ${escapeHtml(wiz.selectedItem.unit)}\n🏢 ${escapeHtml(wiz.selectedDepartment.name)}\n🕐 ${now}\n━━━━━━━━━━━━━━━━━━\n№ ${transactionId}`, { parse_mode: 'HTML' }); } catch (e) {}
   resetWizard(ctx);
-  ctx.reply('Что дальше?', isOwner(ctx) ? getOwnerMenu() : getMainMenu());
+  ctx.reply('Что дальше?', getMenu(ctx));
 });
 
 // ==========================================
@@ -619,7 +662,7 @@ bot.action(/pin_item_(\d+)/, async (ctx) => {
   ctx.answerCbQuery(`✅ ${action}`);
   ctx.editMessageText(`✅ <b>${escapeHtml(item.name)}</b> — ${action}`, { parse_mode: 'HTML' });
   ctx.session.pinWizard = null;
-  ctx.reply('Готово!', isOwner(ctx) ? getOwnerMenu() : getMainMenu());
+  ctx.reply('Готово!', getMenu(ctx));
 });
 
 // ==========================================
@@ -698,7 +741,7 @@ bot.action(/confirm_delete_(\d+)/, async (ctx) => {
       { parse_mode: 'HTML' }
     );
     ctx.session.deleteWizard = null;
-    ctx.reply('Готово!', isOwner(ctx) ? getOwnerMenu() : getMainMenu());
+    ctx.reply('Готово!', getMenu(ctx));
   } catch (err) {
     ctx.answerCbQuery('❌ Ошибка');
     ctx.reply('❌ Не удалось удалить: ' + err.message);
@@ -710,7 +753,7 @@ bot.action('cancel_delete', (ctx) => {
   ctx.session.deleteWizard = null;
   ctx.answerCbQuery();
   ctx.editMessageText('❌ Удаление отменено');
-  ctx.reply('Выберите действие:', isOwner(ctx) ? getOwnerMenu() : getMainMenu());
+  ctx.reply('Выберите действие:', getMenu(ctx));
 });
 
 // Удаление подразделения: выбор
@@ -755,7 +798,7 @@ bot.action(/confirm_delete_dept_(\d+)/, async (ctx) => {
       { parse_mode: 'HTML' }
     );
     ctx.session.deleteWizard = null;
-    ctx.reply('Готово!', isOwner(ctx) ? getOwnerMenu() : getMainMenu());
+    ctx.reply('Готово!', getMenu(ctx));
   } catch (err) {
     ctx.answerCbQuery('❌ Ошибка');
     ctx.reply('❌ Не удалось удалить: ' + err.message);
@@ -766,7 +809,7 @@ bot.action('cancel_wizard', (ctx) => {
   resetWizard(ctx);
   ctx.answerCbQuery();
   try { ctx.editMessageText('❌ Отменено.'); } catch (e) {}
-  ctx.reply('Выберите:', isOwner(ctx) ? getOwnerMenu() : getMainMenu());
+  ctx.reply('Выберите:', getMenu(ctx));
 });
 
 bot.action('show_all_items', async (ctx) => {
@@ -852,7 +895,7 @@ bot.on('text', async (ctx) => {
     if (config.MONITORING_CHAT_ID) { try { await bot.telegram.sendMessage(config.MONITORING_CHAT_ID, msg, { parse_mode: 'HTML' }); } catch (e) { console.error('Ошибка:', e.message); } }
     ctx.reply(`✅ <b>Поступление!</b>\n\n📋 ${escapeHtml(rw.selectedItem.name)}\n📊 +${qty} ${escapeHtml(rw.selectedItem.unit)}\n📦 Остаток: ${rw.selectedItem.quantity + qty}\n🕐 ${now}\n№ ${receiptId}`, { parse_mode: 'HTML' });
     ctx.session.receiptWizard = null;
-    ctx.reply('Что дальше?', isOwner(ctx) ? getOwnerMenu() : getMainMenu());
+    ctx.reply('Что дальше?', getMenu(ctx));
     return;
   }
 
@@ -881,14 +924,14 @@ bot.on('text', async (ctx) => {
     if (wiz.step === 'quantity') {
       const qty = parseFloat(text.replace(',', '.'));
       if (isNaN(qty) || qty < 0) { ctx.reply('⚠️ Число'); return; }
-      try { await nomenclatureModel.addItem(wiz.name, 'шт', qty); ctx.session.addItemWizard = null; ctx.reply(`✅ ${wiz.name} — ${qty} шт`, isOwner(ctx) ? getOwnerMenu() : getMainMenu()); } catch (e) { ctx.reply(e.message.includes('UNIQUE') ? '⚠️ Уже есть!' : '❌ ' + e.message); }
+      try { await nomenclatureModel.addItem(wiz.name, 'шт', qty); ctx.session.addItemWizard = null; ctx.reply(`✅ ${wiz.name} — ${qty} шт`, getMenu(ctx)); } catch (e) { ctx.reply(e.message.includes('UNIQUE') ? '⚠️ Уже есть!' : '❌ ' + e.message); }
       return;
     }
   }
 
   // Add department
   if (ctx.session.addDeptWizard) {
-    try { await departmentsModel.addDepartment(text); ctx.session.addDeptWizard = null; ctx.reply(`✅ ${text}`, isOwner(ctx) ? getOwnerMenu() : getMainMenu()); } catch (e) { ctx.reply(e.message.includes('UNIQUE') ? '⚠️ Уже есть!' : '❌ ' + e.message); }
+    try { await departmentsModel.addDepartment(text); ctx.session.addDeptWizard = null; ctx.reply(`✅ ${text}`, getMenu(ctx)); } catch (e) { ctx.reply(e.message.includes('UNIQUE') ? '⚠️ Уже есть!' : '❌ ' + e.message); }
     return;
   }
 
@@ -908,7 +951,7 @@ bot.on('text', async (ctx) => {
         added++;
       } catch (e) { if (e.message.includes('UNIQUE')) skipped++; }
     }
-    ctx.reply(`✅ Добавлено: ${added}\n⚠️ Пропущено: ${skipped}`, isOwner(ctx) ? getOwnerMenu() : getMainMenu());
+    ctx.reply(`✅ Добавлено: ${added}\n⚠️ Пропущено: ${skipped}`, getMenu(ctx));
     return;
   }
 
@@ -920,7 +963,7 @@ bot.on('text', async (ctx) => {
     for (const line of lines) {
       try { await departmentsModel.addDepartment(line); added++; } catch (e) { if (e.message.includes('UNIQUE')) skipped++; }
     }
-    ctx.reply(`✅ Добавлено: ${added}\n⚠️ Пропущено: ${skipped}`, isOwner(ctx) ? getOwnerMenu() : getMainMenu());
+    ctx.reply(`✅ Добавлено: ${added}\n⚠️ Пропущено: ${skipped}`, getMenu(ctx));
     return;
   }
 });
