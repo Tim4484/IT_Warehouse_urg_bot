@@ -691,15 +691,15 @@ bot.action('confirm_transfer', async (ctx) => {
   nomenclatureModel.updateItemQuantity(wiz.selectedItem.id, -wiz.quantity);
 
   const monitoringMessage = 
-    `📦 <b>ПЕРЕДАЧА ТМЦ</b>\n` +
+    `📦 <b>РАСХОД</b>\n` +
     `━━━━━━━━━━━━━━━━━━\n` +
-    `📋 ТМЦ: <b>${escapeHtml(wiz.selectedItem.name)}</b>\n` +
-    `📊 Количество: <b>${wiz.quantity} ${escapeHtml(wiz.selectedItem.unit)}</b>\n` +
-    `🏢 Подразделение: <b>${escapeHtml(wiz.selectedDepartment.name)}</b>\n` +
-    `👤 Выдал: ${escapeHtml(userName)} ${userUsername}\n` +
-    `🕐 Дата: ${now}\n` +
+    `📋 <b>${escapeHtml(wiz.selectedItem.name)}</b>\n` +
+    `📊 <b>${wiz.quantity} ${escapeHtml(wiz.selectedItem.unit)}</b>\n` +
+    `🏢 <b>${escapeHtml(wiz.selectedDepartment.name)}</b>\n` +
+    `👤 ${escapeHtml(userName)} ${userUsername}\n` +
+    `🕐 ${now}\n` +
     `━━━━━━━━━━━━━━━━━━\n` +
-    `№ операции: ${transactionId}`;
+    `№ ${transactionId}`;
 
   if (config.MONITORING_CHAT_ID) {
     try {
@@ -960,14 +960,14 @@ bot.on('text', async (ctx) => {
     // Сообщение в канал мониторинга
     const now = helpers.getCurrentDateTime();
     const monitoringMessage = 
-      `📥 <b>ПОСТУПЛЕНИЕ НА СКЛАД</b>\n` +
+      `📥 <b>ПРИХОД</b>\n` +
       `━━━━━━━━━━━━━━━━━━\n` +
-      `📋 ТМЦ: <b>${escapeHtml(rw.selectedItem.name)}</b>\n` +
-      `📊 Количество: <b>+${qty} ${escapeHtml(rw.selectedItem.unit)}</b>\n` +
-      `👤 Принял: ${escapeHtml(userName)} ${userUsername}\n` +
-      `🕐 Дата: ${now}\n` +
+      `📋 <b>${escapeHtml(rw.selectedItem.name)}</b>\n` +
+      `📊 <b>+${qty} ${escapeHtml(rw.selectedItem.unit)}</b>\n` +
+      `👤 ${escapeHtml(userName)} ${userUsername}\n` +
+      `🕐 ${now}\n` +
       `━━━━━━━━━━━━━━━━━━\n` +
-      `№ операции: ${receiptId}`;
+      `№ ${receiptId}`;
 
     if (config.MONITORING_CHAT_ID) {
       try {
