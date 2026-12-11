@@ -5,6 +5,12 @@ module.exports = {
   MONITORING_CHAT_ID: process.env.MONITORING_CHAT_ID,
   OWNER_ID: process.env.OWNER_ID ? parseInt(process.env.OWNER_ID) : null,
   
+  // Администраторы (дополнительные ID через запятую)
+  // Пример: ADMIN_IDS=111222333,444555666
+  ADMIN_IDS: process.env.ADMIN_IDS 
+    ? process.env.ADMIN_IDS.split(',').map(id => parseInt(id.trim())).filter(id => !isNaN(id))
+    : [],
+  
   // PostgreSQL (Railway)
   DATABASE_URL: process.env.DATABASE_URL,
   
