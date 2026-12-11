@@ -100,6 +100,15 @@ function isOwner(ctx) {
   return ctx.from.id === config.OWNER_ID;
 }
 
+// Экранируем HTML-символы в пользовательских данных
+function escapeHtml(text) {
+  if (!text) return '';
+  return String(text)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
 // ==========================================
 // КОМАНДЫ (ДОЛЖНЫ БЫТЬ ПЕРЕД bot.on('text'))
 // ==========================================
@@ -124,16 +133,16 @@ bot.start((ctx) => {
 bot.help((ctx) => {
   ctx.reply(
     `📖 Справка по боту:\n\n` +
-    `📦 *Передать ТМЦ* — оформить передачу товара подразделению\n` +
-    `📊 *Мои последние передачи* — история ваших передач\n\n` +
+    `📦 <b>Передать ТМЦ</b> — оформить передачу товара подразделению\n` +
+    `📊 <b>Мои последние передачи</b> — история ваших передач\n\n` +
     (ctx.from.id === config.OWNER_ID ? 
-    `🔑 *Команды владельца:*\n` +
+    `🔑 <b>Команды владельца:</b>\n` +
     `/report — отчёт за произвольный период\n` +
     `/additem — добавить товар в номенклатуру\n` +
     `/adddept — добавить подразделение\n` +
     `/balance — текущие остатки\n` +
     `/export — экспорт в CSV\n` : ''),
-    { parse_mode: 'Markdown' }
+    { parse_mode: 'HTML' }
   );
 });
 
@@ -174,13 +183,13 @@ bot.hears('📊 Мои последние передачи', (ctx) => {
     return;
   }
 
-  let message = '📊 *Ваши последние передачи:*\n\n';
+  let message = '📊 <b>Ваши последние передачи:</b>\n\n';
   transactions.forEach((t, i) => {
-    message += `${i + 1}. 📦 ${t.item_name} — ${t.quantity} шт → ${t.department_name}\n`;
+    message += `${i + 1}. 📦 ${escapeHtml(t.item_name)} — ${t.quantity} шт → ${escapeHtml(t.department_name)}\n`;
     message += `   🕐 ${helpers.formatDateTime(t.created_at)}\n\n`;
   });
 
-  ctx.reply(message, { parse_mode: 'Markdown' });
+  ctx.reply(message, { parse_mode: 'HTML' });
 });
 
 bot.hears('📋 Отчёт за сегодня', (ctx) => {
@@ -224,16 +233,16 @@ bot.hears('🗃 Остатки на складе', (ctx) => {
     return;
   }
 
-  let message = '🗃 *Остатки на складе:*\n\n';
+  let message = '🗃 <b>Остатки на складе:</b>\n\n';
   items.forEach(item => {
     const status = item.quantity <= 0 ? '🔴' : item.quantity <= 5 ? '🟡' : '🟢';
-    message += `${status} ${item.name}: ${item.quantity} ${item.unit}\n`;
+    message += `${status} ${escapeHtml(item.name)}: ${item.quantity} ${escapeHtml(item.unit)}\n`;
   });
 
   if (message.length > 4000) {
-    ctx.reply(message.substring(0, 4000), { parse_mode: 'Markdown' });
+    ctx.reply(message.substring(0, 4000), { parse_mode: 'HTML' });
   } else {
-    ctx.reply(message, { parse_mode: 'Markdown' });
+    ctx.reply(message, { parse_mode: 'HTML' });
   }
 });
 
@@ -292,13 +301,13 @@ bot.command('balance', (ctx) => {
     return;
   }
 
-  let message = '🗃 *Остатки на складе:*\n\n';
+  let message = '🗃 <b>Остатки на складе:</b>\n\n';
   items.forEach(item => {
     const status = item.quantity <= 0 ? '🔴' : item.quantity <= 5 ? '🟡' : '🟢';
-    message += `${status} ${item.name}: ${item.quantity} ${item.unit}\n`;
+    message += `${status} ${escapeHtml(item.name)}: ${item.quantity} ${escapeHtml(item.unit)}\n`;
   });
 
-  ctx.reply(message, { parse_mode: 'Markdown' });
+  ctx.reply(message, { parse_mode: 'HTML' });
 });
 
 bot.command('report', (ctx) => {
@@ -393,10 +402,10 @@ bot.action(/select_item_(\d+)/, (ctx) => {
   
   ctx.answerCbQuery(`✅ Выбран: ${item.name}`);
   ctx.editMessageText(
-    `📦 Выбран товар: *${item.name}*\n` +
-    `📊 Остаток на складе: ${item.quantity} ${item.unit}\n\n` +
+    `📦 Выбран товар: <b>${escapeHtml(item.name)}</b>\n` +
+    `📊 Остаток на складе: ${item.quantity} ${escapeHtml(item.unit)}\n\n` +
     `Введите количество для передачи:`,
-    { parse_mode: 'Markdown' }
+    { parse_mode: 'HTML' }
   );
 });
 
@@ -421,13 +430,13 @@ bot.action(/select_dept_(\d+)/, (ctx) => {
   const userName = `${ctx.from.first_name}${ctx.from.last_name ? ' ' + ctx.from.last_name : ''}`;
   
   ctx.editMessageText(
-    `✅ *Подтвердите передачу:*\n\n` +
-    `📦 ТМЦ: *${state.selectedItem.name}*\n` +
-    `📊 Кол-во: *${state.quantity} ${state.selectedItem.unit}*\n` +
-    `🏢 Подразделение: *${state.selectedDepartment.name}*\n` +
-    `👤 Выдал: ${userName}\n` +
+    `✅ <b>Подтвердите передачу:</b>\n\n` +
+    `📦 ТМЦ: <b>${escapeHtml(state.selectedItem.name)}</b>\n` +
+    `📊 Кол-во: <b>${state.quantity} ${escapeHtml(state.selectedItem.unit)}</b>\n` +
+    `🏢 Подразделение: <b>${escapeHtml(state.selectedDepartment.name)}</b>\n` +
+    `👤 Выдал: ${escapeHtml(userName)}\n` +
     `🕐 Дата: ${now}`,
-    { parse_mode: 'Markdown', ...getQuantityConfirmKeyboard() }
+    { parse_mode: 'HTML', ...getQuantityConfirmKeyboard() }
   );
 });
 
@@ -453,19 +462,19 @@ bot.action('confirm_quantity', async (ctx) => {
   nomenclatureModel.updateItemQuantity(state.selectedItem.id, -state.quantity);
 
   const monitoringMessage = 
-    `📦 *ПЕРЕДАЧА ТМЦ*\n` +
+    `📦 <b>ПЕРЕДАЧА ТМЦ</b>\n` +
     `━━━━━━━━━━━━━━━━━━\n` +
-    `📋 ТМЦ: *${state.selectedItem.name}*\n` +
-    `📊 Количество: *${state.quantity} ${state.selectedItem.unit}*\n` +
-    `🏢 Подразделение: *${state.selectedDepartment.name}*\n` +
-    `👤 Выдал: ${userName} ${userUsername}\n` +
+    `📋 ТМЦ: <b>${escapeHtml(state.selectedItem.name)}</b>\n` +
+    `📊 Количество: <b>${state.quantity} ${escapeHtml(state.selectedItem.unit)}</b>\n` +
+    `🏢 Подразделение: <b>${escapeHtml(state.selectedDepartment.name)}</b>\n` +
+    `👤 Выдал: ${escapeHtml(userName)} ${userUsername}\n` +
     `🕐 Дата: ${now}\n` +
     `━━━━━━━━━━━━━━━━━━\n` +
     `№ операции: ${transactionId}`;
 
   if (config.MONITORING_CHAT_ID) {
     try {
-      await bot.telegram.sendMessage(config.MONITORING_CHAT_ID, monitoringMessage, { parse_mode: 'Markdown' });
+      await bot.telegram.sendMessage(config.MONITORING_CHAT_ID, monitoringMessage, { parse_mode: 'HTML' });
     } catch (err) {
       console.error('Ошибка отправки в канал мониторинга:', err.message);
     }
@@ -473,13 +482,13 @@ bot.action('confirm_quantity', async (ctx) => {
 
   ctx.answerCbQuery('✅ Передано!');
   ctx.editMessageText(
-    `✅ *Передача оформлена!*\n\n` +
-    `📋 ТМЦ: ${state.selectedItem.name}\n` +
-    `📊 Кол-во: ${state.quantity} ${state.selectedItem.unit}\n` +
-    `🏢 Подразделение: ${state.selectedDepartment.name}\n` +
+    `✅ <b>Передача оформлена!</b>\n\n` +
+    `📋 ТМЦ: ${escapeHtml(state.selectedItem.name)}\n` +
+    `📊 Кол-во: ${state.quantity} ${escapeHtml(state.selectedItem.unit)}\n` +
+    `🏢 Подразделение: ${escapeHtml(state.selectedDepartment.name)}\n` +
     `🕐 ${now}\n\n` +
     `№ операции: ${transactionId}`,
-    { parse_mode: 'Markdown' }
+    { parse_mode: 'HTML' }
   );
 
   resetWizard(ctx);
@@ -691,36 +700,36 @@ function sendReport(ctx, startDate, endDate, title) {
   message += `📅 Период: ${helpers.formatDate(startDate)} — ${helpers.formatDate(endDate)}\n`;
   message += `📊 Всего операций: ${transactions.length}\n\n`;
   
-  message += `📦 *Расход по товарам:*\n`;
+  message += `📦 <b>Расход по товарам:</b>\n`;
   summary.forEach(s => {
-    message += `• ${s.item_name}: ${s.total_quantity} шт (${s.operations_count} опер.)\n`;
+    message += `• ${escapeHtml(s.item_name)}: ${s.total_quantity} шт (${s.operations_count} опер.)\n`;
   });
   
-  message += `\n🏢 *По подразделениям:*\n`;
+  message += `\n🏢 <b>По подразделениям:</b>\n`;
   deptSummary.forEach(s => {
-    message += `• ${s.department_name}: ${s.total_quantity} шт (${s.operations_count} опер.)\n`;
+    message += `• ${escapeHtml(s.department_name)}: ${s.total_quantity} шт (${s.operations_count} опер.)\n`;
   });
 
   if (message.length > 4000) {
     const part1 = message.substring(0, 4000);
-    ctx.reply(part1, { parse_mode: 'Markdown' });
+    ctx.reply(part1, { parse_mode: 'HTML' });
     
-    let detail = `📝 *Детализация:*\n`;
+    let detail = `📝 <b>Детализация:</b>\n`;
     transactions.forEach(t => {
-      detail += `${helpers.formatDateTime(t.created_at)} | ${t.item_name} | ${t.quantity} шт → ${t.department_name} | ${t.issued_by_name}\n`;
+      detail += `${helpers.formatDateTime(t.created_at)} | ${escapeHtml(t.item_name)} | ${t.quantity} шт → ${escapeHtml(t.department_name)} | ${escapeHtml(t.issued_by_name)}\n`;
     });
     
     while (detail.length > 0) {
       const chunk = detail.substring(0, 4000);
       detail = detail.substring(4000);
-      ctx.reply(chunk, { parse_mode: 'Markdown' });
+      ctx.reply(chunk, { parse_mode: 'HTML' });
     }
   } else {
-    message += `\n📝 *Детализация:*\n`;
+    message += `\n📝 <b>Детализация:</b>\n`;
     transactions.forEach(t => {
-      message += `${helpers.formatDateTime(t.created_at)} | ${t.item_name} | ${t.quantity} шт → ${t.department_name} | ${t.issued_by_name}\n`;
+      message += `${helpers.formatDateTime(t.created_at)} | ${escapeHtml(t.item_name)} | ${t.quantity} шт → ${escapeHtml(t.department_name)} | ${escapeHtml(t.issued_by_name)}\n`;
     });
-    ctx.reply(message, { parse_mode: 'Markdown' });
+    ctx.reply(message, { parse_mode: 'HTML' });
   }
 }
 
