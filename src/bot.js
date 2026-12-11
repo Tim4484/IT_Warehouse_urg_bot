@@ -442,6 +442,7 @@ bot.hears('📋 Отчёт произвольный', (ctx) => {
 
 // Обработка дат для произвольного отчёта
 bot.on('text', (ctx) => {
+  if (!ctx.session) ctx.session = {};
   if (!ctx.session.reportWizard) return;
   const rw = ctx.session.reportWizard;
   
