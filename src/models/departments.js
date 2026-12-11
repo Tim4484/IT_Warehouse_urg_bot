@@ -1,50 +1,55 @@
-const db = require('../database');
+const { pool } = require('../database');
 
 /**
  * Поиск подразделений по названию
  */
-function searchDepartments(query, limit = 8) {
-  const stmt = db.prepare(`
+async function searchDepartments(query, limit = 8) {
+  const result = await pool.query(`
     SELECT * FROM departments 
-    WHERE name LIKE ? 
+    WHERE name ILIKE $1 
     ORDER BY 
-      CASE WHEN name LIKE ? || '%' THEN 0 ELSE 1 END,
+      CASE WHEN name ILIKE $2 THEN 0 ELSE 1 END,
       name ASC
-    LIMIT ?
-  `);
-  return stmt.all(`%${query}%`, query, limit);
+    LIMIT $3
+  `, [`%${query}%`, `${query}%`, limit]);
+  return result.rows;
 }
 
 /**
  * Получить подразделение по ID
  */
-function getDepartmentById(id) {
-  return db.prepare('SELECT * FROM departments WHERE id = ?').get(id);
+async function getDepartmentById(id) {
+  const result = await pool.query('SELECT * FROM departments WHERE id = $1', [id]);
+  return result.rows[0];
 }
 
 /**
  * Получить все подразделения
  */
-function getAllDepartments() {
-  return db.prepare('SELECT * FROM departments ORDER BY name ASC').all();
+async function getAllDepartments() {
+  const result = await pool.query('SELECT * FROM departments ORDER BY name ASC');
+  return result.rows;
 }
 
 /**
  * Добавить подразделение
  */
-function addDepartment(name, code = '') {
-  const stmt = db.prepare(
-    'INSERT INTO departments (name, code) VALUES (?, ?)'
+async function addDepartment(name, code = '') {
+  const result = await pool.query(
+    'INSERT INTO departments (name, code) VALUES ($1, $2) ON CONFLICT (name) DO NOTHING RETURNING id',
+    [name, code]
   );
-  const result = stmt.run(name, code);
-  return result.lastInsertRowid;
+  if (result.rows.length === 0) {
+    throw new Error('UNIQUE constraint failed: departments.name');
+  }
+  return result.rows[0].id;
 }
 
 /**
  * Удалить подразделение
  */
-function deleteDepartment(id) {
-  return db.prepare('DELETE FROM departments WHERE id = ?').run(id);
+async function deleteDepartment(id) {
+  await pool.query('DELETE FROM departments WHERE id = $1', [id]);
 }
 
 module.exports = {

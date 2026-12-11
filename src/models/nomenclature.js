@@ -1,41 +1,42 @@
-const db = require('../database');
+const { pool } = require('../database');
 
 /**
  * Поиск товаров по названию (нечёткий поиск)
  */
-function searchNomenclature(query, limit = 8) {
-  const stmt = db.prepare(`
+async function searchNomenclature(query, limit = 8) {
+  const result = await pool.query(`
     SELECT * FROM nomenclature 
-    WHERE name LIKE ? 
+    WHERE name ILIKE $1 
     ORDER BY 
-      CASE WHEN name LIKE ? || '%' THEN 0 ELSE 1 END,
+      CASE WHEN name ILIKE $2 THEN 0 ELSE 1 END,
       name ASC
-    LIMIT ?
-  `);
-  return stmt.all(`%${query}%`, query, limit);
+    LIMIT $3
+  `, [`%${query}%`, `${query}%`, limit]);
+  return result.rows;
 }
 
 /**
  * Получить товар по ID
  */
-function getItemById(id) {
-  return db.prepare('SELECT * FROM nomenclature WHERE id = ?').get(id);
+async function getItemById(id) {
+  const result = await pool.query('SELECT * FROM nomenclature WHERE id = $1', [id]);
+  return result.rows[0];
 }
 
 /**
- * Получить все товары (популярные первыми, потом по алфавиту)
+ * Получить все товары (популярные первыми)
  */
-function getAllItems() {
-  return db.prepare('SELECT * FROM nomenclature ORDER BY is_popular DESC, name ASC').all();
+async function getAllItems() {
+  const result = await pool.query('SELECT * FROM nomenclature ORDER BY is_popular DESC, name ASC');
+  return result.rows;
 }
 
 /**
  * Получить товары для wizard (передача ТМЦ)
  * Порядок: закреплённые → самые расходуемые → остальные
  */
-function getItemsForWizard() {
-  // Получаем все товары с суммарным расходом
-  const items = db.prepare(`
+async function getItemsForWizard() {
+  const result = await pool.query(`
     SELECT 
       n.*,
       COALESCE(SUM(t.quantity), 0) as total_expense
@@ -46,65 +47,62 @@ function getItemsForWizard() {
       n.is_popular DESC,
       total_expense DESC,
       n.name ASC
-  `).all();
-  
-  return items;
+  `);
+  return result.rows;
 }
 
 /**
  * Получить популярные товары (закреплённые)
  */
-function getPopularItems() {
-  return db.prepare('SELECT * FROM nomenclature WHERE is_popular = 1 ORDER BY name ASC').all();
+async function getPopularItems() {
+  const result = await pool.query('SELECT * FROM nomenclature WHERE is_popular = TRUE ORDER BY name ASC');
+  return result.rows;
 }
 
 /**
  * Добавить товар
  */
-function addItem(name, unit = 'шт', quantity = 0, category = '') {
-  const stmt = db.prepare(
-    'INSERT INTO nomenclature (name, unit, quantity, category) VALUES (?, ?, ?, ?)'
+async function addItem(name, unit = 'шт', quantity = 0, category = '') {
+  const result = await pool.query(
+    'INSERT INTO nomenclature (name, unit, quantity, category) VALUES ($1, $2, $3, $4) ON CONFLICT (name) DO NOTHING RETURNING id',
+    [name, unit, quantity, category]
   );
-  const result = stmt.run(name, unit, quantity, category);
-  return result.lastInsertRowid;
+  if (result.rows.length === 0) {
+    throw new Error('UNIQUE constraint failed: nomenclature.name');
+  }
+  return result.rows[0].id;
 }
 
 /**
  * Обновить остаток товара
  */
-function updateItemQuantity(id, delta) {
-  const stmt = db.prepare(
-    'UPDATE nomenclature SET quantity = quantity + ? WHERE id = ?'
-  );
-  return stmt.run(delta, id);
+async function updateItemQuantity(id, delta) {
+  await pool.query('UPDATE nomenclature SET quantity = quantity + $1 WHERE id = $2', [delta, id]);
 }
 
 /**
  * Установить остаток товара
  */
-function setItemQuantity(id, quantity) {
-  const stmt = db.prepare(
-    'UPDATE nomenclature SET quantity = ? WHERE id = ?'
-  );
-  return stmt.run(quantity, id);
+async function setItemQuantity(id, quantity) {
+  await pool.query('UPDATE nomenclature SET quantity = $1 WHERE id = $2', [quantity, id]);
 }
 
 /**
  * Закрепить/открепить товар (популярный)
  */
-function togglePopular(id) {
-  const item = db.prepare('SELECT is_popular FROM nomenclature WHERE id = ?').get(id);
-  if (!item) return null;
-  const newValue = item.is_popular ? 0 : 1;
-  db.prepare('UPDATE nomenclature SET is_popular = ? WHERE id = ?').run(newValue, id);
+async function togglePopular(id) {
+  const result = await pool.query('SELECT is_popular FROM nomenclature WHERE id = $1', [id]);
+  if (result.rows.length === 0) return null;
+  const newValue = !result.rows[0].is_popular;
+  await pool.query('UPDATE nomenclature SET is_popular = $1 WHERE id = $2', [newValue, id]);
   return newValue;
 }
 
 /**
  * Удалить товар
  */
-function deleteItem(id) {
-  return db.prepare('DELETE FROM nomenclature WHERE id = ?').run(id);
+async function deleteItem(id) {
+  await pool.query('DELETE FROM nomenclature WHERE id = $1', [id]);
 }
 
 module.exports = {
