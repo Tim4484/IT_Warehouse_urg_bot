@@ -17,12 +17,19 @@ const bot = new Telegraf(config.BOT_TOKEN);
 // Middleware для session (должен быть ДО обработчиков)
 bot.use(session());
 
+// Защита: гарантируем что session всегда определён
+bot.use((ctx, next) => {
+  if (!ctx.session) ctx.session = {};
+  return next();
+});
+
 // ==========================================
 // FSM СЦЕНЫ (пошаговый процесс передачи ТМЦ)
 // ==========================================
 
 // Состояния пользователя хранятся в session
 function getUserState(ctx) {
+  if (!ctx.session) ctx.session = {};
   if (!ctx.session.wizard) {
     ctx.session.wizard = { step: null };
   }
@@ -30,6 +37,7 @@ function getUserState(ctx) {
 }
 
 function resetWizard(ctx) {
+  if (!ctx.session) ctx.session = {};
   ctx.session.wizard = { step: null };
 }
 
@@ -678,6 +686,7 @@ bot.hears('⚙️ Добавить подразделение', (ctx) => {
 
 // Обработка добавления товара
 bot.on('text', (ctx) => {
+  if (!ctx.session) ctx.session = {};
   const wiz = ctx.session.addItemWizard;
   if (!wiz) return;
   
@@ -725,6 +734,7 @@ bot.on('text', (ctx) => {
 
 // Обработка добавления подразделения
 bot.on('text', (ctx) => {
+  if (!ctx.session) ctx.session = {};
   const wiz = ctx.session.addDeptWizard;
   if (!wiz) return;
   
