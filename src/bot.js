@@ -51,6 +51,7 @@ function resetWizard(ctx) {
   ctx.session.reportWizard = null;
   ctx.session.addItemWizard = null;
   ctx.session.addDeptWizard = null;
+  ctx.session.deleteWizard = null;
 }
 
 // ==========================================
@@ -74,7 +75,7 @@ function getOwnerMenu() {
     ['⚙️ Добавить товар', '⚙️ Добавить подразделение'],
     ['📋 Товары списком', '📋 Подразд. списком'],
     ['📌 Закрепить товар', '📌 Снять закрепление'],
-    ['📥 Экспорт в CSV'],
+    ['🗑 Удалить товар', '📥 Экспорт в CSV'],
   ]).resize();
 }
 
@@ -194,7 +195,7 @@ bot.start((ctx) => {
   const isOwnerUser = ctx.from.id === config.OWNER_ID;
   ctx.reply(
     `👋 Добро пожаловать, ${ctx.from.first_name}!\n\n🤖 Бот складского учёта ТМЦ\n\n📦 Нажмите «Передать ТМЦ»\n` +
-    (isOwnerUser ? `\n🔑 Команды:\n/receive — поступление\n/pin — закрепить\n/unpin — снять\n/report — отчёт\n/additem — товар\n/adddept — подразделение\n/balance — остатки\n/export — CSV\n` : ''),
+    (isOwnerUser ? `\n🔑 Команды:\n/receive — поступление\n/pin — закрепить\n/unpin — снять\n/report — отчёт\n/additem — товар\n/adddept — подразделение\n/deleteitem — удалить товар\n/balance — остатки\n/export — CSV\n` : ''),
     isOwnerUser ? getOwnerMenu() : getMainMenu()
   );
 });
@@ -202,7 +203,7 @@ bot.start((ctx) => {
 bot.help((ctx) => {
   ctx.reply(
     `📖 <b>Справка:</b>\n\n📦 Передать ТМЦ — оформить передачу\n📊 Мои последние передачи — история\n\n` +
-    (ctx.from.id === config.OWNER_ID ? `🔑 <b>Команды:</b>\n/receive, /pin, /unpin, /report, /additem, /adddept, /balance, /export\n` : ''),
+    (ctx.from.id === config.OWNER_ID ? `🔑 <b>Команды:</b>\n/receive, /pin, /unpin, /report, /additem, /adddept, /deleteitem, /balance, /export\n` : ''),
     { parse_mode: 'HTML' }
   );
 });
@@ -298,6 +299,16 @@ bot.hears('📥 Экспорт в CSV', async (ctx) => {
   await ctx.replyWithDocument({ source: buffer, filename: `export_${new Date().toISOString().split('T')[0]}.csv` }, {
     caption: `📥 Экспорт: ${transactions.length} записей`
   });
+});
+
+bot.hears('🗑 Удалить товар', async (ctx) => {
+  if (!isOwner(ctx)) return;
+  const items = await nomenclatureModel.getAllItems();
+  if (items.length === 0) { ctx.reply('📭 Нет товаров.'); return; }
+  ctx.session.deleteWizard = { step: 'select' };
+  const buttons = items.map(i => [Markup.button.callback(`${i.is_popular ? '📌 ' : ''}${i.name} (${i.quantity} ${i.unit})`, `delete_item_${i.id}`)]);
+  buttons.push([Markup.button.callback('❌ Отмена', 'cancel_wizard')]);
+  await ctx.reply('🗑 <b>Удаление товара</b>\n\nВыберите товар для удаления:', { parse_mode: 'HTML', ...Markup.inlineKeyboard(buttons) });
 });
 
 bot.hears('⚙️ Добавить товар', (ctx) => {
@@ -400,6 +411,16 @@ bot.command('receive', async (ctx) => {
   if (items.length === 0) { ctx.reply('📭 Пусто.'); return; }
   ctx.session.receiptWizard = { step: 'select_item', itemPage: 0 };
   await ctx.reply(`📥 <b>Поступление</b>\n\nВыберите:`, { parse_mode: 'HTML', ...getReceiptItemButtons(items, 0) });
+});
+
+bot.command('deleteitem', async (ctx) => {
+  if (!isOwner(ctx)) return;
+  const items = await nomenclatureModel.getAllItems();
+  if (items.length === 0) { ctx.reply('📭 Нет товаров.'); return; }
+  ctx.session.deleteWizard = { step: 'select' };
+  const buttons = items.map(i => [Markup.button.callback(`${i.is_popular ? '📌 ' : ''}${i.name} (${i.quantity} ${i.unit})`, `delete_item_${i.id}`)]);
+  buttons.push([Markup.button.callback('❌ Отмена', 'cancel_wizard')]);
+  await ctx.reply('🗑 <b>Удаление товара</b>\n\nВыберите товар:', { parse_mode: 'HTML', ...Markup.inlineKeyboard(buttons) });
 });
 
 // ==========================================
@@ -591,6 +612,65 @@ bot.action('receipt_search_item', (ctx) => {
   rw.step = 'typing_search';
   ctx.answerCbQuery('Введите');
   ctx.editMessageText('🔍 <b>Поиск</b>\n\nВведите:', { parse_mode: 'HTML' });
+});
+
+// Удаление товара: выбор
+bot.action(/delete_item_(\d+)/, async (ctx) => {
+  const dw = ctx.session.deleteWizard;
+  if (!dw) return ctx.answerCbQuery();
+  
+  const itemId = parseInt(ctx.match[1]);
+  const item = await nomenclatureModel.getItemById(itemId);
+  if (!item) { ctx.answerCbQuery('❌ Не найден'); return; }
+  
+  dw.selectedItem = item;
+  dw.step = 'confirm';
+  ctx.answerCbQuery();
+  
+  const buttons = [
+    [Markup.button.callback('✅ Да, удалить', `confirm_delete_${itemId}`)],
+    [Markup.button.callback('❌ Нет, отмена', 'cancel_delete')]
+  ];
+  
+  ctx.editMessageText(
+    `⚠️ <b>Подтвердите удаление</b>\n\n` +
+    `📦 ${escapeHtml(item.name)}\n` +
+    `📊 Остаток: ${item.quantity} ${escapeHtml(item.unit)}\n` +
+    `${item.is_popular ? '📌 Закреплён\n' : ''}` +
+    `\nУдалить этот товар?`,
+    { parse_mode: 'HTML', ...Markup.inlineKeyboard(buttons) }
+  );
+});
+
+// Удаление товара: подтверждение
+bot.action(/confirm_delete_(\d+)/, async (ctx) => {
+  const dw = ctx.session.deleteWizard;
+  if (!dw || dw.step !== 'confirm') return ctx.answerCbQuery();
+  
+  const itemId = parseInt(ctx.match[1]);
+  const item = dw.selectedItem;
+  
+  try {
+    await nomenclatureModel.deleteItem(itemId);
+    ctx.answerCbQuery('✅ Удалено');
+    ctx.editMessageText(
+      `✅ <b>Товар удалён</b>\n\n📦 ${escapeHtml(item.name)}`,
+      { parse_mode: 'HTML' }
+    );
+    ctx.session.deleteWizard = null;
+    ctx.reply('Готово!', isOwner(ctx) ? getOwnerMenu() : getMainMenu());
+  } catch (err) {
+    ctx.answerCbQuery('❌ Ошибка');
+    ctx.reply('❌ Не удалось удалить: ' + err.message);
+  }
+});
+
+// Удаление товара: отмена
+bot.action('cancel_delete', (ctx) => {
+  ctx.session.deleteWizard = null;
+  ctx.answerCbQuery();
+  ctx.editMessageText('❌ Удаление отменено');
+  ctx.reply('Выберите действие:', isOwner(ctx) ? getOwnerMenu() : getMainMenu());
 });
 
 bot.action('cancel_wizard', (ctx) => {
