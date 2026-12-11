@@ -1,8 +1,20 @@
 /**
+ * Парсинг даты из SQLite формата
+ */
+function parseSQLiteDate(dateStr) {
+  if (!dateStr) return new Date();
+  // SQLite хранит даты как "2026-12-11 06:23:45" или "2026-12-11T06:23:45.000Z"
+  // Заменяем пробел на T для корректного парсинга
+  const normalized = dateStr.replace(' ', 'T');
+  const d = new Date(normalized);
+  return isNaN(d.getTime()) ? new Date() : d;
+}
+
+/**
  * Форматирование даты
  */
 function formatDate(dateStr) {
-  const d = new Date(dateStr + (dateStr.includes('T') ? '' : 'T00:00:00'));
+  const d = parseSQLiteDate(dateStr);
   const day = String(d.getDate()).padStart(2, '0');
   const month = String(d.getMonth() + 1).padStart(2, '0');
   const year = d.getFullYear();
@@ -13,7 +25,7 @@ function formatDate(dateStr) {
  * Форматирование даты и времени
  */
 function formatDateTime(dateStr) {
-  const d = new Date(dateStr + (dateStr.includes('T') ? '' : 'T00:00:00'));
+  const d = parseSQLiteDate(dateStr);
   const day = String(d.getDate()).padStart(2, '0');
   const month = String(d.getMonth() + 1).padStart(2, '0');
   const year = d.getFullYear();
