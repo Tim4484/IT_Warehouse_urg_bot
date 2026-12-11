@@ -1,4 +1,4 @@
-const { Telegraf, Markup, Scenes, session } = require('telegraf');
+const { Telegraf, Markup } = require('telegraf');
 const config = require('./config');
 const db = require('./database');
 const nomenclatureModel = require('./models/nomenclature');
@@ -14,12 +14,18 @@ if (!config.BOT_TOKEN) {
 
 const bot = new Telegraf(config.BOT_TOKEN);
 
-// Middleware для session (должен быть ДО обработчиков)
-bot.use(session());
+// Кастомная сессия в памяти (надёжнее чем стандартная session())
+const sessions = new Map();
 
-// Защита: гарантируем что session всегда определён
 bot.use((ctx, next) => {
-  if (!ctx.session) ctx.session = {};
+  const userId = ctx.from?.id;
+  if (!userId) return next();
+  
+  if (!sessions.has(userId)) {
+    sessions.set(userId, {});
+  }
+  
+  ctx.session = sessions.get(userId);
   return next();
 });
 
