@@ -85,28 +85,24 @@ function getCancelButton() {
 // INLINE КЛАВИАТУРЫ ДЛЯ WIZARD
 // ==========================================
 
-// Список товаров (закреплённые сверху + 3 ходовых, далее пагинация по 4)
+// Список товаров (первая страница 4 товара, дальше по 8)
 function getItemButtons(items, page = 0) {
-  // Разделяем: закреплённые и обычные
-  const pinned = items.filter(i => i.is_popular);
-  const regular = items.filter(i => !i.is_popular);
-
-  // На первой странице: все закреплённые + до 3 обычных (чтобы всего было 4)
-  // На остальных: по 4 обычных
+  // Первая страница: максимум 4 товара (закреплённые + ходовые без дублей)
+  // Остальные страницы: по 8 товаров
   let pageItems;
   let totalPages;
 
   if (page === 0) {
-    const regularOnFirstPage = Math.max(0, 4 - pinned.length);
-    pageItems = [...pinned, ...regular.slice(0, regularOnFirstPage)];
-    const remainingRegular = regular.slice(regularOnFirstPage);
-    totalPages = 1 + Math.ceil(remainingRegular.length / 4);
+    // Берём первые 4 из отсортированного списка (закреплённые + ходовые уже без дублей)
+    pageItems = items.slice(0, 4);
+    const remaining = items.slice(4);
+    totalPages = remaining.length > 0 ? 2 : 1;
   } else {
-    const regularOnFirstPage = Math.max(0, 4 - pinned.length);
-    const remainingRegular = regular.slice(regularOnFirstPage);
-    const start = (page - 1) * 4;
-    pageItems = remainingRegular.slice(start, start + 4);
-    totalPages = 1 + Math.ceil(remainingRegular.length / 4);
+    // Остальные страницы: по 8 товаров
+    const remaining = items.slice(4);
+    const start = (page - 1) * 8;
+    pageItems = remaining.slice(start, start + 8);
+    totalPages = 1 + Math.ceil(remaining.length / 8);
   }
 
   const buttons = pageItems.map(item => {
@@ -186,10 +182,10 @@ function getConfirmButtons() {
 
 function buildItemSelectionMessage(items, page = 0) {
   const pinned = items.filter(i => i.is_popular);
-  const regular = items.filter(i => !i.is_popular);
-  const regularOnFirstPage = Math.max(0, 4 - pinned.length);
-  const remainingRegular = regular.slice(regularOnFirstPage);
-  const totalPages = 1 + Math.ceil(remainingRegular.length / 4);
+  
+  // Считаем totalPages: первая страница 4, дальше по 8
+  const remaining = items.slice(4);
+  const totalPages = remaining.length > 0 ? 1 + Math.ceil(remaining.length / 8) : 1;
   
   let header = '';
   if (pinned.length > 0) {
