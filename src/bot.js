@@ -777,7 +777,7 @@ bot.action('confirm_transfer', async (ctx) => {
     `📋 <b>${escapeHtml(wiz.selectedItem.name)}</b>\n` +
     `📊 <b>${wiz.quantity} ${escapeHtml(wiz.selectedItem.unit)}</b>\n` +
     `🏢 <b>${escapeHtml(wiz.selectedDepartment.name)}</b>\n` +
-    `👤 ${escapeHtml(userName)} ${userUsername}\n` +
+    `👤 ${escapeHtml(userName)}\n` +
     `🕐 ${now}\n` +
     `━━━━━━━━━━━━━━━━━━\n` +
     `№ ${transactionId}`;
@@ -1045,7 +1045,7 @@ bot.on('text', async (ctx) => {
       `━━━━━━━━━━━━━━━━━━\n` +
       `📋 <b>${escapeHtml(rw.selectedItem.name)}</b>\n` +
       `📊 <b>+${qty} ${escapeHtml(rw.selectedItem.unit)}</b>\n` +
-      `👤 ${escapeHtml(userName)} ${userUsername}\n` +
+      `👤 ${escapeHtml(userName)}\n` +
       `🕐 ${now}\n` +
       `━━━━━━━━━━━━━━━━━━\n` +
       `№ ${receiptId}`;
