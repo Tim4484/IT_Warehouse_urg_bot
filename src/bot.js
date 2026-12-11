@@ -72,6 +72,7 @@ function getOwnerMenu() {
     ['📋 Отчёт за месяц', '📋 Отчёт произвольный'],
     ['🗃 Остатки на складе'],
     ['⚙️ Добавить товар', '⚙️ Добавить подразделение'],
+    ['📋 Товары списком', '📋 Подразд. списком'],
     ['📌 Закрепить товар', '📌 Снять закрепление'],
     ['📥 Экспорт в CSV'],
   ]).resize();
@@ -433,6 +434,35 @@ bot.hears('⚙️ Добавить подразделение', (ctx) => {
   ctx.reply('➕ Введите название подразделения:', getCancelButton());
 });
 
+// Массовое добавление товаров (кнопка)
+bot.hears('📋 Товары списком', (ctx) => {
+  if (!isOwner(ctx)) return;
+  ctx.session.bulkItemsWizard = true;
+  ctx.reply(
+    `📋 <b>Массовое добавление товаров</b>\n\n` +
+    `Отправьте список товаров. Форматы:\n` +
+    `• <code>Тонер TK-1200 - 150</code>\n` +
+    `• <code>Болт М10, 500 шт</code>\n` +
+    `• <code>Гайка М12</code> (0 шт по умолчанию)\n\n` +
+    `Разделители: запятая, точка с запятой, новая строка`,
+    { parse_mode: 'HTML', ...getCancelButton() }
+  );
+});
+
+// Массовое добавление подразделений (кнопка)
+bot.hears('📋 Подразд. списком', (ctx) => {
+  if (!isOwner(ctx)) return;
+  ctx.session.bulkDeptsWizard = true;
+  ctx.reply(
+    `📋 <b>Массовое добавление подразделений</b>\n\n` +
+    `Отправьте список подразделений.\n` +
+    `Разделители: запятая, точка с запятой, новая строка\n\n` +
+    `Пример:\n` +
+    `<code>Буровая бригада №1, Буровая бригада №2, Цех №1</code>`,
+    { parse_mode: 'HTML', ...getCancelButton() }
+  );
+});
+
 // ==========================================
 // SLASH КОМАНДЫ
 // ==========================================
@@ -466,6 +496,36 @@ bot.command('adddept', (ctx) => {
   if (!isOwner(ctx)) return;
   ctx.session.addDeptWizard = { step: 'name' };
   ctx.reply('➕ Введите название подразделения:', getCancelButton());
+});
+
+// Массовое добавление товаров
+bot.command('additems', (ctx) => {
+  if (!isOwner(ctx)) return;
+  ctx.session.bulkItemsWizard = true;
+  ctx.reply(
+    `📋 <b>Массовое добавление товаров</b>\n\n` +
+    `Отправьте список товаров. Форматы:\n` +
+    `• <code>Тонер TK-1200 - 150</code>\n` +
+    `• <code>Болт М10, 500 шт</code>\n` +
+    `• <code>Гайка М12</code> (0 шт по умолчанию)\n\n` +
+    `Разделители: запятая, точка с запятой, новая строка\n` +
+    `Ед.изм. всегда "шт"`,
+    { parse_mode: 'HTML', ...getCancelButton() }
+  );
+});
+
+// Массовое добавление подразделений
+bot.command('adddepts', (ctx) => {
+  if (!isOwner(ctx)) return;
+  ctx.session.bulkDeptsWizard = true;
+  ctx.reply(
+    `📋 <b>Массовое добавление подразделений</b>\n\n` +
+    `Отправьте список подразделений.\n` +
+    `Разделители: запятая, точка с запятой, новая строка\n\n` +
+    `Пример:\n` +
+    `<code>Буровая бригада №1, Буровая бригада №2, Цех №1</code>`,
+    { parse_mode: 'HTML', ...getCancelButton() }
+  );
 });
 
 bot.command('export', async (ctx) => {
@@ -1105,6 +1165,90 @@ bot.on('text', async (ctx) => {
     } catch (err) {
       ctx.reply(err.message.includes('UNIQUE') ? '⚠️ Уже существует!' : '❌ Ошибка: ' + err.message);
     }
+    return;
+  }
+
+  // === Массовое добавление товаров ===
+  if (ctx.session.bulkItemsWizard) {
+    ctx.session.bulkItemsWizard = false;
+    
+    // Разбиваем по строкам, запятым, точкам с запятой
+    const lines = text.split(/[\n,;]/).map(l => l.trim()).filter(l => l.length > 0);
+    
+    let added = 0;
+    let skipped = 0;
+    const errors = [];
+    
+    for (const line of lines) {
+      try {
+        // Парсим: "Название - 150" или "Название, 150 шт" или просто "Название"
+        let name = line;
+        let qty = 0;
+        
+        // Ищем число в конце строки
+        const match = line.match(/^(.+?)[\s,-]+(\d+(?:\.\d+)?)\s*(?:шт|кг|л|м)?$/i);
+        if (match) {
+          name = match[1].trim();
+          qty = parseFloat(match[2]);
+        }
+        
+        // Убираем лишние символы из названия
+        name = name.replace(/[-,]$/, '').trim();
+        
+        if (name.length === 0) {
+          errors.push(`Пустое название: "${line}"`);
+          continue;
+        }
+        
+        nomenclatureModel.addItem(name, 'шт', qty);
+        added++;
+      } catch (err) {
+        if (err.message.includes('UNIQUE')) {
+          skipped++;
+        } else {
+          errors.push(`Ошибка: ${line}`);
+        }
+      }
+    }
+    
+    let message = `✅ <b>Массовое добавление товаров</b>\n\n`;
+    message += `✅ Добавлено: ${added}\n`;
+    if (skipped > 0) message += `⚠️ Пропущено (уже есть): ${skipped}\n`;
+    if (errors.length > 0) {
+      message += `❌ Ошибки: ${errors.length}\n`;
+      errors.slice(0, 5).forEach(e => message += `• ${escapeHtml(e)}\n`);
+    }
+    
+    ctx.reply(message, { parse_mode: 'HTML', ...getOwnerMenu() });
+    return;
+  }
+
+  // === Массовое добавление подразделений ===
+  if (ctx.session.bulkDeptsWizard) {
+    ctx.session.bulkDeptsWizard = false;
+    
+    // Разбиваем по строкам, запятым, точкам с запятой
+    const lines = text.split(/[\n,;]/).map(l => l.trim()).filter(l => l.length > 0);
+    
+    let added = 0;
+    let skipped = 0;
+    
+    for (const line of lines) {
+      try {
+        departmentsModel.addDepartment(line);
+        added++;
+      } catch (err) {
+        if (err.message.includes('UNIQUE')) {
+          skipped++;
+        }
+      }
+    }
+    
+    let message = `✅ <b>Массовое добавление подразделений</b>\n\n`;
+    message += `✅ Добавлено: ${added}\n`;
+    if (skipped > 0) message += `⚠️ Пропущено (уже есть): ${skipped}\n`;
+    
+    ctx.reply(message, { parse_mode: 'HTML', ...getOwnerMenu() });
     return;
   }
 });
