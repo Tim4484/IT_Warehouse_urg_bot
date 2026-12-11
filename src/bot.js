@@ -4,6 +4,7 @@ const db = require('./database');
 const nomenclatureModel = require('./models/nomenclature');
 const departmentsModel = require('./models/departments');
 const transactionsModel = require('./models/transactions');
+const receiptsModel = require('./models/receipts');
 const helpers = require('./utils/helpers');
 
 // Проверка конфигурации
@@ -46,6 +47,7 @@ function escapeHtml(text) {
 function resetWizard(ctx) {
   if (!ctx.session) ctx.session = {};
   ctx.session.wizard = null;
+  ctx.session.receiptWizard = null;
   ctx.session.reportWizard = null;
   ctx.session.addItemWizard = null;
   ctx.session.addDeptWizard = null;
@@ -64,12 +66,13 @@ function getMainMenu() {
 
 function getOwnerMenu() {
   return Markup.keyboard([
-    ['📦 Передать ТМЦ'],
+    ['📦 Передать ТМЦ', '📥 Поступление на склад'],
     ['📊 Мои последние передачи'],
     ['📋 Отчёт за сегодня', '📋 Отчёт за неделю'],
     ['📋 Отчёт за месяц', '📋 Отчёт произвольный'],
     ['🗃 Остатки на складе'],
     ['⚙️ Добавить товар', '⚙️ Добавить подразделение'],
+    ['📌 Закрепить товар', '📌 Снять закрепление'],
     ['📥 Экспорт в CSV'],
   ]).resize();
 }
@@ -82,22 +85,23 @@ function getCancelButton() {
 // INLINE КЛАВИАТУРЫ ДЛЯ WIZARD
 // ==========================================
 
-// Список товаров (inline кнопки)
+// Список товаров (максимум 4 на странице, популярные первыми)
 function getItemButtons(items, page = 0) {
-  const perPage = 6;
+  const perPage = 4; // Максимум 4 позиции
   const start = page * perPage;
   const pageItems = items.slice(start, start + perPage);
   const totalPages = Math.ceil(items.length / perPage);
 
   const buttons = pageItems.map(item => {
-    const label = `${item.name} (${item.quantity} ${item.unit})`;
+    const pin = item.is_popular ? '📌 ' : '';
+    const label = `${pin}${item.name} (${item.quantity} ${item.unit})`;
     return [Markup.button.callback(label, `pick_item_${item.id}`)];
   });
 
   // Навигация
   const nav = [];
-  if (page > 0) nav.push(Markup.button.callback('◀️ Назад', `items_page_${page - 1}`));
-  if (page < totalPages - 1) nav.push(Markup.button.callback('Вперёд ▶️', `items_page_${page + 1}`));
+  if (page > 0) nav.push(Markup.button.callback('◀️', `items_page_${page - 1}`));
+  if (page < totalPages - 1) nav.push(Markup.button.callback('▶️', `items_page_${page + 1}`));
   if (nav.length > 0) buttons.push(nav);
 
   // Поиск
@@ -107,9 +111,9 @@ function getItemButtons(items, page = 0) {
   return Markup.inlineKeyboard(buttons);
 }
 
-// Список подразделений (inline кнопки)
+// Список подразделений
 function getDeptButtons(depts, page = 0) {
-  const perPage = 6;
+  const perPage = 4;
   const start = page * perPage;
   const pageDepts = depts.slice(start, start + perPage);
   const totalPages = Math.ceil(depts.length / perPage);
@@ -120,8 +124,8 @@ function getDeptButtons(depts, page = 0) {
 
   // Навигация
   const nav = [];
-  if (page > 0) nav.push(Markup.button.callback('◀️ Назад', `depts_page_${page - 1}`));
-  if (page < totalPages - 1) nav.push(Markup.button.callback('Вперёд ▶️', `depts_page_${page + 1}`));
+  if (page > 0) nav.push(Markup.button.callback('◀️', `depts_page_${page - 1}`));
+  if (page < totalPages - 1) nav.push(Markup.button.callback('▶️', `depts_page_${page + 1}`));
   if (nav.length > 0) buttons.push(nav);
 
   // Поиск
@@ -131,18 +135,18 @@ function getDeptButtons(depts, page = 0) {
   return Markup.inlineKeyboard(buttons);
 }
 
-// Кнопки количества
+// Кнопки количества: 1, 2, 3, 4, 8, 12
 function getQuantityButtons() {
   return Markup.inlineKeyboard([
     [
       Markup.button.callback('1', 'qty_1'),
-      Markup.button.callback('5', 'qty_5'),
-      Markup.button.callback('10', 'qty_10'),
+      Markup.button.callback('2', 'qty_2'),
+      Markup.button.callback('3', 'qty_3'),
     ],
     [
-      Markup.button.callback('20', 'qty_20'),
-      Markup.button.callback('50', 'qty_50'),
-      Markup.button.callback('100', 'qty_100'),
+      Markup.button.callback('4', 'qty_4'),
+      Markup.button.callback('8', 'qty_8'),
+      Markup.button.callback('12', 'qty_12'),
     ],
     [Markup.button.callback('✏️ Ввести своё количество', 'qty_custom')],
     [Markup.button.callback('◀️ Назад к товару', 'back_to_items')],
@@ -164,42 +168,33 @@ function getConfirmButtons() {
 // ==========================================
 
 function buildItemSelectionMessage(items, page = 0) {
-  const perPage = 6;
+  const perPage = 4;
   const start = page * perPage;
   const totalPages = Math.ceil(items.length / perPage);
   
+  // Проверяем есть ли закреплённые
+  const hasPopular = items.some(i => i.is_popular);
+  const header = hasPopular ? '📌 Закреплённые товары вверху списка\n\n' : '';
+  
   return `📦 <b>Выберите товар</b>\n\n` +
-    `Нажмите на нужный товар или воспользуйтесь поиском 🔍\n` +
-    `Страница ${page + 1} из ${totalPages || 1} (всего: ${items.length})`;
+    header +
+    `Стр. ${page + 1} из ${totalPages || 1} (всего: ${items.length})`;
 }
 
 function buildQuantityMessage(item) {
   return `📦 Выбрано: <b>${escapeHtml(item.name)}</b>\n` +
-    `📊 Остаток на складе: <b>${item.quantity} ${escapeHtml(item.unit)}</b>\n\n` +
-    `Выберите количество для передачи:`;
+    `📊 Остаток: <b>${item.quantity} ${escapeHtml(item.unit)}</b>\n\n` +
+    `Выберите количество:`;
 }
 
 function buildDeptSelectionMessage(item, qty, depts, page = 0) {
-  const perPage = 6;
+  const perPage = 4;
   const start = page * perPage;
   const totalPages = Math.ceil(depts.length / perPage);
 
   return `📦 <b>${escapeHtml(item.name)}</b> — <b>${qty} ${escapeHtml(item.unit)}</b>\n\n` +
-    `🏢 Выберите подразделение-получатель:\n` +
-    `Страница ${page + 1} из ${totalPages || 1} (всего: ${depts.length})`;
-}
-
-// buildConfirmMessage используется в callback confirm_transfer
-function buildConfirmMessage(item, qty, dept, userName, now) {
-  return `✅ <b>Подтвердите передачу</b>\n\n` +
-    `━━━━━━━━━━━━━━━━━━\n` +
-    `📋 ТМЦ: <b>${escapeHtml(item.name)}</b>\n` +
-    `📊 Количество: <b>${qty} ${escapeHtml(item.unit)}</b>\n` +
-    `🏢 Подразделение: <b>${escapeHtml(dept.name)}</b>\n` +
-    `👤 Выдал: ${escapeHtml(userName)}\n` +
-    `🕐 Дата: ${now}\n` +
-    `━━━━━━━━━━━━━━━━━━\n\n` +
-    `Нажмите ✅ для подтверждения`;
+    `🏢 Выберите подразделение:\n` +
+    `Стр. ${page + 1} из ${totalPages || 1} (всего: ${depts.length})`;
 }
 
 // ==========================================
@@ -214,6 +209,9 @@ bot.start((ctx) => {
     `🤖 Бот складского учёта ТМЦ\n\n` +
     `📦 Нажмите «Передать ТМЦ» для оформления передачи\n` +
     (isOwnerUser ? `\n🔑 Вы — владелец склада. Доступны дополнительные команды:\n` +
+    `/receive — поступление на склад\n` +
+    `/pin — закрепить товар\n` +
+    `/unpin — снять закрепление\n` +
     `/report — отчёт за период\n` +
     `/additem — добавить товар\n` +
     `/adddept — добавить подразделение\n` +
@@ -226,14 +224,17 @@ bot.start((ctx) => {
 bot.help((ctx) => {
   ctx.reply(
     `📖 Справка по боту:\n\n` +
-    `📦 <b>Передать ТМЦ</b> — оформить передачу товара подразделению\n` +
-    `📊 <b>Мои последние передачи</b> — история ваших передач\n\n` +
+    `📦 <b>Передать ТМЦ</b> — оформить передачу\n` +
+    `📊 <b>Мои последние передачи</b> — история\n\n` +
     (ctx.from.id === config.OWNER_ID ? 
     `🔑 <b>Команды владельца:</b>\n` +
-    `/report — отчёт за произвольный период\n` +
-    `/additem — добавить товар в номенклатуру\n` +
+    `/receive — поступление на склад\n` +
+    `/pin — закрепить товар (📌)\n` +
+    `/unpin — снять закрепление\n` +
+    `/report — отчёт за период\n` +
+    `/additem — добавить товар\n` +
     `/adddept — добавить подразделение\n` +
-    `/balance — текущие остатки\n` +
+    `/balance — остатки на складе\n` +
     `/export — экспорт в CSV\n` : ''),
     { parse_mode: 'HTML' }
   );
@@ -251,7 +252,6 @@ bot.hears('📦 Передать ТМЦ', async (ctx) => {
     return;
   }
 
-  // Инициализируем wizard
   ctx.session.wizard = {
     step: 'select_item',
     itemPage: 0,
@@ -262,6 +262,61 @@ bot.hears('📦 Передать ТМЦ', async (ctx) => {
   await ctx.reply(
     buildItemSelectionMessage(items, 0),
     { parse_mode: 'HTML', ...getItemButtons(items, 0) }
+  );
+});
+
+// Поступление на склад
+bot.hears('📥 Поступление на склад', async (ctx) => {
+  if (!isOwner(ctx)) return;
+  
+  const items = nomenclatureModel.getAllItems();
+  if (items.length === 0) {
+    ctx.reply('📭 Номенклатура пуста. Добавьте товары через /additem');
+    return;
+  }
+
+  ctx.session.receiptWizard = {
+    step: 'select_item',
+    itemPage: 0,
+  };
+
+  await ctx.reply(
+    `📥 <b>Поступление на склад</b>\n\nВыберите товар:`,
+    { parse_mode: 'HTML', ...getReceiptItemButtons(items, 0) }
+  );
+});
+
+// Закрепить товар
+bot.hears('📌 Закрепить товар', async (ctx) => {
+  if (!isOwner(ctx)) return;
+  
+  const items = nomenclatureModel.getAllItems();
+  if (items.length === 0) {
+    ctx.reply('📭 Номенклатура пуста.');
+    return;
+  }
+
+  ctx.session.pinWizard = { step: 'select', action: 'pin' };
+  await ctx.reply(
+    `📌 <b>Закрепление товара</b>\n\nВыберите товар для закрепления:\n(📌 — уже закреплён)`,
+    { parse_mode: 'HTML', ...getPinButtons(items) }
+  );
+});
+
+// Снять закрепление
+bot.hears('📌 Снять закрепление', async (ctx) => {
+  if (!isOwner(ctx)) return;
+  
+  const items = nomenclatureModel.getPopularItems();
+  if (items.length === 0) {
+    ctx.reply('📭 Нет закреплённых товаров.');
+    return;
+  }
+
+  ctx.session.pinWizard = { step: 'select', action: 'unpin' };
+  await ctx.reply(
+    `📌 <b>Снятие закрепления</b>\n\nВыберите товар:`,
+    { parse_mode: 'HTML', ...getPinButtons(items) }
   );
 });
 
@@ -322,7 +377,8 @@ bot.hears('🗃 Остатки на складе', (ctx) => {
   let message = '🗃 <b>Остатки на складе:</b>\n\n';
   items.forEach(item => {
     const status = item.quantity <= 0 ? '🔴' : item.quantity <= 5 ? '🟡' : '🟢';
-    message += `${status} ${escapeHtml(item.name)}: ${item.quantity} ${escapeHtml(item.unit)}\n`;
+    const pin = item.is_popular ? '📌 ' : '';
+    message += `${status} ${pin}${escapeHtml(item.name)}: ${item.quantity} ${escapeHtml(item.unit)}\n`;
   });
   ctx.reply(message, { parse_mode: 'HTML' });
 });
@@ -369,7 +425,8 @@ bot.command('balance', (ctx) => {
   let message = '🗃 <b>Остатки на складе:</b>\n\n';
   items.forEach(item => {
     const status = item.quantity <= 0 ? '🔴' : item.quantity <= 5 ? '🟡' : '🟢';
-    message += `${status} ${escapeHtml(item.name)}: ${item.quantity} ${escapeHtml(item.unit)}\n`;
+    const pin = item.is_popular ? '📌 ' : '';
+    message += `${status} ${pin}${escapeHtml(item.name)}: ${item.quantity} ${escapeHtml(item.unit)}\n`;
   });
   ctx.reply(message, { parse_mode: 'HTML' });
 });
@@ -408,25 +465,45 @@ bot.command('export', async (ctx) => {
   });
 });
 
-// ==========================================
-// CALLBACK ОБРАБОТЧИКИ — WIZARD ПЕРЕДАЧИ ТМЦ
-// ==========================================
-
-// Отмена wizard
-bot.action('cancel_wizard', (ctx) => {
-  resetWizard(ctx);
-  ctx.answerCbQuery();
-  const isOwnerUser = ctx.from.id === config.OWNER_ID;
-  const keyboard = isOwnerUser ? getOwnerMenu() : getMainMenu();
-  try {
-    ctx.editMessageText('❌ Операция отменена.');
-  } catch (e) {}
-  ctx.reply('Выберите действие:', keyboard);
+// Закрепить/открепить товар
+bot.command('pin', async (ctx) => {
+  if (!isOwner(ctx)) return;
+  const items = nomenclatureModel.getAllItems();
+  if (items.length === 0) { ctx.reply('📭 Номенклатура пуста.'); return; }
+  ctx.session.pinWizard = { step: 'select', action: 'pin' };
+  await ctx.reply(
+    `📌 <b>Закрепление товара</b>\n\nВыберите товар:\n(📌 — уже закреплён)`,
+    { parse_mode: 'HTML', ...getPinButtons(items) }
+  );
 });
 
-// === ВЫБОР ТОВАРА ===
+bot.command('unpin', async (ctx) => {
+  if (!isOwner(ctx)) return;
+  const items = nomenclatureModel.getPopularItems();
+  if (items.length === 0) { ctx.reply('📭 Нет закреплённых товаров.'); return; }
+  ctx.session.pinWizard = { step: 'select', action: 'unpin' };
+  await ctx.reply(
+    `📌 <b>Снятие закрепления</b>\n\nВыберите товар:`,
+    { parse_mode: 'HTML', ...getPinButtons(items) }
+  );
+});
 
-// Выбор товара из списка
+// Поступление на склад
+bot.command('receive', async (ctx) => {
+  if (!isOwner(ctx)) return;
+  const items = nomenclatureModel.getAllItems();
+  if (items.length === 0) { ctx.reply('📭 Номенклатура пуста.'); return; }
+  ctx.session.receiptWizard = { step: 'select_item', itemPage: 0 };
+  await ctx.reply(
+    `📥 <b>Поступление на склад</b>\n\nВыберите товар:`,
+    { parse_mode: 'HTML', ...getReceiptItemButtons(items, 0) }
+  );
+});
+
+// ==========================================
+// CALLBACK: ВЫБОР ТОВАРА (передача)
+// ==========================================
+
 bot.action(/pick_item_(\d+)/, (ctx) => {
   const wiz = ctx.session.wizard;
   if (!wiz || wiz.step !== 'select_item') return ctx.answerCbQuery();
@@ -446,15 +523,12 @@ bot.action(/pick_item_(\d+)/, (ctx) => {
   );
 });
 
-// Пагинация товаров
 bot.action(/items_page_(\d+)/, (ctx) => {
   const wiz = ctx.session.wizard;
   if (!wiz) return ctx.answerCbQuery();
-
   const page = parseInt(ctx.match[1]);
   wiz.itemPage = page;
   ctx.answerCbQuery();
-
   const items = nomenclatureModel.getAllItems();
   ctx.editMessageText(
     buildItemSelectionMessage(items, page),
@@ -462,29 +536,20 @@ bot.action(/items_page_(\d+)/, (ctx) => {
   );
 });
 
-// Кнопка "Поиск по названию" (товар)
 bot.action('search_item', (ctx) => {
   const wiz = ctx.session.wizard;
   if (!wiz) return ctx.answerCbQuery();
-  
   wiz.step = 'typing_item_search';
   wiz.searchMode = 'item';
   ctx.answerCbQuery('Введите название товара');
-
-  ctx.editMessageText(
-    '🔍 <b>Поиск товара</b>\n\nВведите название (или часть названия) товара:',
-    { parse_mode: 'HTML' }
-  );
+  ctx.editMessageText('🔍 <b>Поиск товара</b>\n\nВведите название:', { parse_mode: 'HTML' });
 });
 
-// Назад к выбору товара
 bot.action('back_to_items', (ctx) => {
   const wiz = ctx.session.wizard;
   if (!wiz) return ctx.answerCbQuery();
-  
   wiz.step = 'select_item';
   ctx.answerCbQuery();
-
   const items = nomenclatureModel.getAllItems();
   ctx.editMessageText(
     buildItemSelectionMessage(items, 0),
@@ -492,9 +557,10 @@ bot.action('back_to_items', (ctx) => {
   );
 });
 
-// === ВЫБОР КОЛИЧЕСТВА ===
+// ==========================================
+// CALLBACK: ВЫБОР КОЛИЧЕСТВА (1, 2, 3, 4, 8, 12)
+// ==========================================
 
-// Быстрое количество
 bot.action(/qty_(\d+)/, (ctx) => {
   const wiz = ctx.session.wizard;
   if (!wiz || wiz.step !== 'select_quantity') return ctx.answerCbQuery();
@@ -517,14 +583,11 @@ bot.action(/qty_(\d+)/, (ctx) => {
   );
 });
 
-// Своё количество
 bot.action('qty_custom', (ctx) => {
   const wiz = ctx.session.wizard;
   if (!wiz || wiz.step !== 'select_quantity') return ctx.answerCbQuery();
-
   wiz.step = 'typing_quantity';
   ctx.answerCbQuery('Введите количество');
-
   ctx.editMessageText(
     `✏️ <b>Введите количество</b>\n\n` +
     `Товар: ${escapeHtml(wiz.selectedItem.name)}\n` +
@@ -534,9 +597,10 @@ bot.action('qty_custom', (ctx) => {
   );
 });
 
-// === ВЫБОР ПОДРАЗДЕЛЕНИЯ ===
+// ==========================================
+// CALLBACK: ВЫБОР ПОДРАЗДЕЛЕНИЯ
+// ==========================================
 
-// Выбор подразделения
 bot.action(/pick_dept_(\d+)/, (ctx) => {
   const wiz = ctx.session.wizard;
   if (!wiz || wiz.step !== 'select_department') return ctx.answerCbQuery();
@@ -566,15 +630,12 @@ bot.action(/pick_dept_(\d+)/, (ctx) => {
   );
 });
 
-// Пагинация подразделений
 bot.action(/depts_page_(\d+)/, (ctx) => {
   const wiz = ctx.session.wizard;
   if (!wiz) return ctx.answerCbQuery();
-
   const page = parseInt(ctx.match[1]);
   wiz.deptPage = page;
   ctx.answerCbQuery();
-
   const depts = departmentsModel.getAllDepartments();
   ctx.editMessageText(
     buildDeptSelectionMessage(wiz.selectedItem, wiz.quantity, depts, page),
@@ -582,30 +643,21 @@ bot.action(/depts_page_(\d+)/, (ctx) => {
   );
 });
 
-// Кнопка "Поиск по названию" (подразделение)
 bot.action('search_dept', (ctx) => {
   const wiz = ctx.session.wizard;
   if (!wiz) return ctx.answerCbQuery();
-
   wiz.step = 'typing_dept_search';
   wiz.searchMode = 'dept';
   ctx.answerCbQuery('Введите название подразделения');
-
-  ctx.editMessageText(
-    '🔍 <b>Поиск подразделения</b>\n\nВведите название (или часть названия):',
-    { parse_mode: 'HTML' }
-  );
+  ctx.editMessageText('🔍 <b>Поиск подразделения</b>\n\nВведите название:', { parse_mode: 'HTML' });
 });
 
-// Назад к выбору подразделения
 bot.action('back_to_depts', (ctx) => {
   const wiz = ctx.session.wizard;
   if (!wiz) return ctx.answerCbQuery();
-
   wiz.step = 'select_department';
   wiz.deptPage = 0;
   ctx.answerCbQuery();
-
   const depts = departmentsModel.getAllDepartments();
   ctx.editMessageText(
     buildDeptSelectionMessage(wiz.selectedItem, wiz.quantity, depts, 0),
@@ -613,7 +665,9 @@ bot.action('back_to_depts', (ctx) => {
   );
 });
 
-// === ПОДТВЕРЖДЕНИЕ ===
+// ==========================================
+// CALLBACK: ПОДТВЕРЖДЕНИЕ ПЕРЕДАЧИ
+// ==========================================
 
 bot.action('confirm_transfer', async (ctx) => {
   const wiz = ctx.session.wizard;
@@ -623,7 +677,6 @@ bot.action('confirm_transfer', async (ctx) => {
   const userName = `${ctx.from.first_name}${ctx.from.last_name ? ' ' + ctx.from.last_name : ''}`;
   const userUsername = ctx.from.username ? `@${ctx.from.username}` : '';
 
-  // Создаём запись
   const transactionId = transactionsModel.createTransaction({
     itemId: wiz.selectedItem.id,
     itemName: wiz.selectedItem.name,
@@ -635,10 +688,8 @@ bot.action('confirm_transfer', async (ctx) => {
     issuedByUsername: userUsername,
   });
 
-  // Уменьшаем остаток
   nomenclatureModel.updateItemQuantity(wiz.selectedItem.id, -wiz.quantity);
 
-  // Сообщение в канал мониторинга
   const monitoringMessage = 
     `📦 <b>ПЕРЕДАЧА ТМЦ</b>\n` +
     `━━━━━━━━━━━━━━━━━━\n` +
@@ -681,89 +732,155 @@ bot.action('confirm_transfer', async (ctx) => {
 });
 
 // ==========================================
-// ТЕКСТОВЫЕ ОБРАБОТЧИКИ (ввод текста)
+// CALLBACK: ЗАКРЕПЛЕНИЕ ТОВАРА
+// ==========================================
+
+function getPinButtons(items) {
+  const buttons = items.map(item => {
+    const pin = item.is_popular ? '📌 ' : '';
+    return [Markup.button.callback(`${pin}${item.name}`, `pin_item_${item.id}`)];
+  });
+  buttons.push([Markup.button.callback('❌ Отмена', 'cancel_wizard')]);
+  return Markup.inlineKeyboard(buttons);
+}
+
+bot.action(/pin_item_(\d+)/, (ctx) => {
+  const pinWiz = ctx.session.pinWizard;
+  if (!pinWiz) return ctx.answerCbQuery();
+
+  const itemId = parseInt(ctx.match[1]);
+  const item = nomenclatureModel.getItemById(itemId);
+  if (!item) { ctx.answerCbQuery('❌ Не найден'); return; }
+
+  const newValue = nomenclatureModel.togglePopular(itemId);
+  const action = newValue ? 'закреплён 📌' : 'снят 📌';
+  
+  ctx.answerCbQuery(`✅ ${item.name} ${action}`);
+  ctx.editMessageText(`✅ <b>${escapeHtml(item.name)}</b> — ${action}`, { parse_mode: 'HTML' });
+  
+  ctx.session.pinWizard = null;
+  const keyboard = isOwner(ctx) ? getOwnerMenu() : getMainMenu();
+  ctx.reply('Готово!', keyboard);
+});
+
+// ==========================================
+// CALLBACK: ПОСТУПЛЕНИЕ НА СКЛАД
+// ==========================================
+
+function getReceiptItemButtons(items, page = 0) {
+  const perPage = 4;
+  const start = page * perPage;
+  const pageItems = items.slice(start, start + perPage);
+  const totalPages = Math.ceil(items.length / perPage);
+
+  const buttons = pageItems.map(item => {
+    return [Markup.button.callback(`${item.name}`, `receipt_item_${item.id}`)];
+  });
+
+  const nav = [];
+  if (page > 0) nav.push(Markup.button.callback('◀️', `receipt_items_page_${page - 1}`));
+  if (page < totalPages - 1) nav.push(Markup.button.callback('▶️', `receipt_items_page_${page + 1}`));
+  if (nav.length > 0) buttons.push(nav);
+
+  buttons.push([Markup.button.callback('🔍 Поиск', 'receipt_search_item')]);
+  buttons.push([Markup.button.callback('❌ Отмена', 'cancel_wizard')]);
+
+  return Markup.inlineKeyboard(buttons);
+}
+
+bot.action(/receipt_item_(\d+)/, (ctx) => {
+  const rw = ctx.session.receiptWizard;
+  if (!rw || rw.step !== 'select_item') return ctx.answerCbQuery();
+
+  const itemId = parseInt(ctx.match[1]);
+  const item = nomenclatureModel.getItemById(itemId);
+  if (!item) { ctx.answerCbQuery('❌ Не найден'); return; }
+
+  rw.selectedItem = item;
+  rw.step = 'input_quantity';
+  ctx.answerCbQuery(`✅ ${item.name}`);
+
+  ctx.editMessageText(
+    `📥 <b>Поступление</b>\n\n` +
+    `Товар: <b>${escapeHtml(item.name)}</b>\n` +
+    `Текущий остаток: ${item.quantity} ${escapeHtml(item.unit)}\n\n` +
+    `Введите количество поступления:`,
+    { parse_mode: 'HTML' }
+  );
+});
+
+bot.action(/receipt_items_page_(\d+)/, (ctx) => {
+  const rw = ctx.session.receiptWizard;
+  if (!rw) return ctx.answerCbQuery();
+  const page = parseInt(ctx.match[1]);
+  rw.itemPage = page;
+  ctx.answerCbQuery();
+  const items = nomenclatureModel.getAllItems();
+  ctx.editMessageText(
+    `📥 <b>Поступление на склад</b>\n\nВыберите товар:`,
+    { parse_mode: 'HTML', ...getReceiptItemButtons(items, page) }
+  );
+});
+
+bot.action('receipt_search_item', (ctx) => {
+  const rw = ctx.session.receiptWizard;
+  if (!rw) return ctx.answerCbQuery();
+  rw.step = 'typing_search';
+  ctx.answerCbQuery('Введите название');
+  ctx.editMessageText('🔍 <b>Поиск товара</b>\n\nВведите название:', { parse_mode: 'HTML' });
+});
+
+// ==========================================
+// ОТМЕНА
+// ==========================================
+
+bot.action('cancel_wizard', (ctx) => {
+  resetWizard(ctx);
+  ctx.answerCbQuery();
+  const isOwnerUser = ctx.from.id === config.OWNER_ID;
+  const keyboard = isOwnerUser ? getOwnerMenu() : getMainMenu();
+  try { ctx.editMessageText('❌ Операция отменена.'); } catch (e) {}
+  ctx.reply('Выберите действие:', keyboard);
+});
+
+// ==========================================
+// ТЕКСТОВЫЕ ОБРАБОТЧИКИ
 // ==========================================
 
 bot.on('text', async (ctx) => {
   if (!ctx.session) ctx.session = {};
   const text = ctx.message.text;
 
-  // === Поиск товара (ввод текста) ===
+  // === Поиск товара (передача ТМЦ) ===
   if (ctx.session.wizard?.step === 'typing_item_search') {
     const results = nomenclatureModel.searchNomenclature(text, 8);
-    
-    if (results.length === 0) {
-      ctx.reply(
-        `😔 Ничего не найдено по запросу "${escapeHtml(text)}"\n\nПопробуйте другое название:`,
-        { parse_mode: 'HTML' }
-      );
-      return;
-    }
-
-    ctx.session.wizard.step = 'select_item';
-    ctx.session.wizard.itemPage = 0;
-
-    const buttons = results.map(item => {
-      return [Markup.button.callback(
-        `${item.name} (${item.quantity} ${item.unit})`,
-        `pick_item_${item.id}`
-      )];
-    });
-    buttons.push([Markup.button.callback('📋 Показать все товары', 'show_all_items')]);
-    buttons.push([Markup.button.callback('❌ Отмена', 'cancel_wizard')]);
-
-    ctx.reply(
-      `🔍 Найдено: <b>${results.length}</b>\n\nВыберите товар:`,
-      { parse_mode: 'HTML', ...Markup.inlineKeyboard(buttons) }
-    );
-    return;
-  }
-
-  // === Показать все товары ===
-  if (ctx.session.wizard?.searchMode === 'item' && ctx.session.wizard?.step === 'select_item') {
-    // Если пользователь просто ввёл текст когда показан список — ищем
-    const results = nomenclatureModel.searchNomenclature(text, 8);
-    
     if (results.length === 0) {
       ctx.reply(`😔 Ничего не найдено. Попробуйте другое название:`);
       return;
     }
-
+    ctx.session.wizard.step = 'select_item';
     const buttons = results.map(item => {
-      return [Markup.button.callback(
-        `${item.name} (${item.quantity} ${item.unit})`,
-        `pick_item_${item.id}`
-      )];
+      const pin = item.is_popular ? '📌 ' : '';
+      return [Markup.button.callback(`${pin}${item.name} (${item.quantity} ${item.unit})`, `pick_item_${item.id}`)];
     });
-    buttons.push([Markup.button.callback('📋 Показать все товары', 'show_all_items')]);
+    buttons.push([Markup.button.callback('📋 Все товары', 'show_all_items')]);
     buttons.push([Markup.button.callback('❌ Отмена', 'cancel_wizard')]);
-
-    ctx.reply(
-      `🔍 Найдено: <b>${results.length}</b>\n\nВыберите товар:`,
-      { parse_mode: 'HTML', ...Markup.inlineKeyboard(buttons) }
-    );
+    ctx.reply(`🔍 Найдено: <b>${results.length}</b>`, { parse_mode: 'HTML', ...Markup.inlineKeyboard(buttons) });
     return;
   }
 
-  // === Ввод количества ===
+  // === Ввод количества (передача) ===
   if (ctx.session.wizard?.step === 'typing_quantity') {
     const qty = parseFloat(text.replace(',', '.'));
     const wiz = ctx.session.wizard;
-
-    if (isNaN(qty) || qty <= 0) {
-      ctx.reply('⚠️ Введите число (больше 0). Например: 5');
-      return;
-    }
-
+    if (isNaN(qty) || qty <= 0) { ctx.reply('⚠️ Введите число (больше 0)'); return; }
     if (qty > wiz.selectedItem.quantity) {
-      ctx.reply(`⚠️ Максимум: ${wiz.selectedItem.quantity} ${wiz.selectedItem.unit}. Введите меньше:`);
+      ctx.reply(`⚠️ Максимум: ${wiz.selectedItem.quantity} ${wiz.selectedItem.unit}`);
       return;
     }
-
     wiz.quantity = qty;
     wiz.step = 'select_department';
     wiz.deptPage = 0;
-
     const depts = departmentsModel.getAllDepartments();
     ctx.reply(
       buildDeptSelectionMessage(wiz.selectedItem, qty, depts, 0),
@@ -775,32 +892,96 @@ bot.on('text', async (ctx) => {
   // === Поиск подразделения ===
   if (ctx.session.wizard?.step === 'typing_dept_search') {
     const results = departmentsModel.searchDepartments(text, 8);
-    
     if (results.length === 0) {
       ctx.reply(`😔 Ничего не найдено. Попробуйте другое название:`);
       return;
     }
-
     ctx.session.wizard.step = 'select_department';
-    ctx.session.wizard.deptPage = 0;
-
-    const buttons = results.map(dept => {
-      return [Markup.button.callback(dept.name, `pick_dept_${dept.id}`)];
-    });
-    buttons.push([Markup.button.callback('📋 Показать все подразделения', 'show_all_depts')]);
+    const buttons = results.map(dept => [Markup.button.callback(dept.name, `pick_dept_${dept.id}`)]);
+    buttons.push([Markup.button.callback('📋 Все подразделения', 'show_all_depts')]);
     buttons.push([Markup.button.callback('❌ Отмена', 'cancel_wizard')]);
+    ctx.reply(`🔍 Найдено: <b>${results.length}</b>`, { parse_mode: 'HTML', ...Markup.inlineKeyboard(buttons) });
+    return;
+  }
 
+  // === Поступление на склад: ввод количества ===
+  if (ctx.session.receiptWizard?.step === 'input_quantity') {
+    const qty = parseFloat(text.replace(',', '.'));
+    if (isNaN(qty) || qty <= 0) { ctx.reply('⚠️ Введите число (больше 0)'); return; }
+    
+    const rw = ctx.session.receiptWizard;
+    const userName = `${ctx.from.first_name}${ctx.from.last_name ? ' ' + ctx.from.last_name : ''}`;
+    const userUsername = ctx.from.username ? `@${ctx.from.username}` : '';
+
+    // Увеличиваем остаток
+    nomenclatureModel.updateItemQuantity(rw.selectedItem.id, qty);
+
+    // Создаём запись о поступлении
+    const receiptId = receiptsModel.createReceipt({
+      itemId: rw.selectedItem.id,
+      itemName: rw.selectedItem.name,
+      quantity: qty,
+      receivedById: ctx.from.id,
+      receivedByName: userName,
+      receivedByUsername: userUsername,
+    });
+
+    // Сообщение в канал мониторинга
+    const now = helpers.getCurrentDateTime();
+    const monitoringMessage = 
+      `📥 <b>ПОСТУПЛЕНИЕ НА СКЛАД</b>\n` +
+      `━━━━━━━━━━━━━━━━━━\n` +
+      `📋 ТМЦ: <b>${escapeHtml(rw.selectedItem.name)}</b>\n` +
+      `📊 Количество: <b>+${qty} ${escapeHtml(rw.selectedItem.unit)}</b>\n` +
+      `👤 Принял: ${escapeHtml(userName)} ${userUsername}\n` +
+      `🕐 Дата: ${now}\n` +
+      `━━━━━━━━━━━━━━━━━━\n` +
+      `№ операции: ${receiptId}`;
+
+    if (config.MONITORING_CHAT_ID) {
+      try {
+        await bot.telegram.sendMessage(config.MONITORING_CHAT_ID, monitoringMessage, { parse_mode: 'HTML' });
+      } catch (err) {
+        console.error('Ошибка отправки в канал мониторинга:', err.message);
+      }
+    }
+
+    const newQuantity = rw.selectedItem.quantity + qty;
     ctx.reply(
-      `🔍 Найдено: <b>${results.length}</b>\n\nВыберите подразделение:`,
-      { parse_mode: 'HTML', ...Markup.inlineKeyboard(buttons) }
+      `✅ <b>Поступление оформлено!</b>\n\n` +
+      `━━━━━━━━━━━━━━━━━━\n` +
+      `📋 ТМЦ: ${escapeHtml(rw.selectedItem.name)}\n` +
+      `📊 Поступило: <b>+${qty} ${escapeHtml(rw.selectedItem.unit)}</b>\n` +
+      `📦 Остаток: <b>${newQuantity} ${escapeHtml(rw.selectedItem.unit)}</b>\n` +
+      `🕐 ${now}\n` +
+      `━━━━━━━━━━━━━━━━━━\n` +
+      `№ операции: ${receiptId}`,
+      { parse_mode: 'HTML' }
     );
+
+    ctx.session.receiptWizard = null;
+    const keyboard = isOwner(ctx) ? getOwnerMenu() : getMainMenu();
+    ctx.reply('Что дальше?', keyboard);
+    return;
+  }
+
+  // === Поступление: поиск товара ===
+  if (ctx.session.receiptWizard?.step === 'typing_search') {
+    const results = nomenclatureModel.searchNomenclature(text, 8);
+    if (results.length === 0) {
+      ctx.reply(`😔 Ничего не найдено.`);
+      return;
+    }
+    ctx.session.receiptWizard.step = 'select_item';
+    const buttons = results.map(item => [Markup.button.callback(item.name, `receipt_item_${item.id}`)]);
+    buttons.push([Markup.button.callback('❌ Отмена', 'cancel_wizard')]);
+    ctx.reply(`🔍 Найдено: <b>${results.length}</b>`, { parse_mode: 'HTML', ...Markup.inlineKeyboard(buttons) });
     return;
   }
 
   // === Report Wizard ===
   if (ctx.session.reportWizard) {
     const rw = ctx.session.reportWizard;
-    
     if (rw.step === 'start_date') {
       const parsed = parseDate(text);
       if (!parsed) { ctx.reply('⚠️ Формат: ДД.ММ.ГГГГ'); return; }
@@ -809,7 +990,6 @@ bot.on('text', async (ctx) => {
       ctx.reply('📅 Теперь конечную дату (ДД.ММ.ГГГГ):');
       return;
     }
-    
     if (rw.step === 'end_date') {
       const parsed = parseDate(text);
       if (!parsed) { ctx.reply('⚠️ Формат: ДД.ММ.ГГГГ'); return; }
@@ -820,30 +1000,24 @@ bot.on('text', async (ctx) => {
     }
   }
 
-  // === Add Item Wizard ===
+  // === Add Item Wizard (БЕЗ единицы измерения — всегда "шт") ===
   if (ctx.session.addItemWizard) {
     const wiz = ctx.session.addItemWizard;
     
     if (wiz.step === 'name') {
       wiz.name = text;
-      wiz.step = 'unit';
-      ctx.reply('📏 Единица измерения (шт, кг, л, м) или отправьте "шт":');
-      return;
-    }
-    if (wiz.step === 'unit') {
-      wiz.unit = text || 'шт';
       wiz.step = 'quantity';
-      ctx.reply('📊 Начальное количество (0 если нет):');
+      ctx.reply('📊 Начальное количество на складе (0 если нет):');
       return;
     }
     if (wiz.step === 'quantity') {
       const qty = parseFloat(text.replace(',', '.'));
       if (isNaN(qty) || qty < 0) { ctx.reply('⚠️ Введите число'); return; }
       try {
-        nomenclatureModel.addItem(wiz.name, wiz.unit, qty);
+        nomenclatureModel.addItem(wiz.name, 'шт', qty); // Всегда "шт"!
         ctx.session.addItemWizard = null;
         ctx.reply(
-          `✅ Товар добавлен!\n\n📦 ${wiz.name}\n📏 ${wiz.unit}\n📊 ${qty}`,
+          `✅ Товар добавлен!\n\n📦 ${wiz.name}\n📏 шт\n📊 ${qty}`,
           isOwner(ctx) ? getOwnerMenu() : getMainMenu()
         );
       } catch (err) {
@@ -873,11 +1047,9 @@ bot.on('text', async (ctx) => {
 bot.action('show_all_items', (ctx) => {
   const wiz = ctx.session.wizard;
   if (!wiz) return ctx.answerCbQuery();
-  
   wiz.step = 'select_item';
   wiz.itemPage = 0;
   ctx.answerCbQuery();
-
   const items = nomenclatureModel.getAllItems();
   ctx.editMessageText(
     buildItemSelectionMessage(items, 0),
@@ -889,11 +1061,9 @@ bot.action('show_all_items', (ctx) => {
 bot.action('show_all_depts', (ctx) => {
   const wiz = ctx.session.wizard;
   if (!wiz) return ctx.answerCbQuery();
-  
   wiz.step = 'select_department';
   wiz.deptPage = 0;
   ctx.answerCbQuery();
-
   const depts = departmentsModel.getAllDepartments();
   ctx.editMessageText(
     buildDeptSelectionMessage(wiz.selectedItem, wiz.quantity, depts, 0),
