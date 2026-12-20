@@ -1,12 +1,25 @@
 /**
- * Парсинг даты из SQLite формата
+ * Парсинг даты из PostgreSQL/SQLite формата
  */
 function parseSQLiteDate(dateStr) {
   if (!dateStr) return new Date();
-  // SQLite хранит даты как "2026-12-11 06:23:45" или "2026-12-11T06:23:45.000Z"
-  // Заменяем пробел на T для корректного парсинга
-  const normalized = dateStr.replace(' ', 'T');
-  const d = new Date(normalized);
+  
+  // Если уже объект Date (PostgreSQL возвращает Date объекты)
+  if (dateStr instanceof Date) {
+    return isNaN(dateStr.getTime()) ? new Date() : dateStr;
+  }
+  
+  // Если строка (SQLite формат)
+  if (typeof dateStr === 'string') {
+    // SQLite хранит даты как "2026-12-11 06:23:45" или "2026-12-11T06:23:45.000Z"
+    // Заменяем пробел на T для корректного парсинга
+    const normalized = dateStr.replace(' ', 'T');
+    const d = new Date(normalized);
+    return isNaN(d.getTime()) ? new Date() : d;
+  }
+  
+  // Если что-то другое — пытаемся преобразовать
+  const d = new Date(dateStr);
   return isNaN(d.getTime()) ? new Date() : d;
 }
 
