@@ -694,7 +694,7 @@ bot.action('receipt_search_item', (ctx) => {
 // ==========================================
 
 // Удаление товара: выбор
-bot.action(/delete_item_(\d+)/, async (ctx) => {
+bot.action(/^delete_item_(\d+)$/, async (ctx) => {
   if (!ctx.session.deleteWizard) {
     ctx.session.deleteWizard = { step: 'select', type: 'item' };
   }
@@ -724,7 +724,7 @@ bot.action(/delete_item_(\d+)/, async (ctx) => {
 });
 
 // Удаление товара: подтверждение
-bot.action(/confirm_delete_(\d+)/, async (ctx) => {
+bot.action(/^confirm_delete_(\d+)$/, async (ctx) => {
   const dw = ctx.session.deleteWizard;
   if (!dw) return ctx.answerCbQuery();
   
@@ -760,7 +760,7 @@ bot.action('cancel_delete', (ctx) => {
 });
 
 // Удаление подразделения: выбор
-bot.action(/delete_dept_(\d+)/, async (ctx) => {
+bot.action(/^delete_dept_(\d+)$/, async (ctx) => {
   if (!ctx.session.deleteWizard) {
     ctx.session.deleteWizard = { step: 'select', type: 'dept' };
   }
@@ -788,7 +788,7 @@ bot.action(/delete_dept_(\d+)/, async (ctx) => {
 });
 
 // Удаление подразделения: подтверждение
-bot.action(/confirm_delete_dept_(\d+)/, async (ctx) => {
+bot.action(/^confirm_delete_dept_(\d+)$/, async (ctx) => {
   const dw = ctx.session.deleteWizard;
   if (!dw) return ctx.answerCbQuery();
   
