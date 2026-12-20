@@ -286,15 +286,7 @@ bot.hears('📌 Снять закрепление', async (ctx) => {
 
 bot.hears('❌ Отмена', (ctx) => {
   resetWizard(ctx);
-  let menu;
-  if (isOwner(ctx)) {
-    menu = getOwnerMenu();
-  } else if (isAdmin(ctx)) {
-    menu = getAdminMenu();
-  } else {
-    menu = getMainMenu();
-  }
-  ctx.reply('❌ Отменено.', menu);
+  ctx.reply('❌ Отменено.', getMenu(ctx));
 });
 
 bot.hears('📊 Мои последние передачи', async (ctx) => {
@@ -350,6 +342,30 @@ bot.hears('📥 Экспорт в CSV', async (ctx) => {
   });
 });
 
+bot.hears('⚙️ Добавить товар', (ctx) => {
+  if (!isOwner(ctx)) return;
+  ctx.session.addItemWizard = { step: 'name' };
+  ctx.reply('➕ Название:', getCancelButton());
+});
+
+bot.hears('⚙️ Добавить подразделение', (ctx) => {
+  if (!isOwner(ctx)) return;
+  ctx.session.addDeptWizard = { step: 'name' };
+  ctx.reply('➕ Название:', getCancelButton());
+});
+
+bot.hears('📋 Товары списком', (ctx) => {
+  if (!isOwner(ctx)) return;
+  ctx.session.bulkItemsWizard = true;
+  ctx.reply(`📋 <b>Массовое добавление</b>\n\nФормат:\n• <code>Тонер TK-1200 - 150</code>\n• <code>Болт М10, 500</code>\n• <code>Гайка М12</code> (0 шт)\n\nРазделители: запятая, ;, новая строка`, { parse_mode: 'HTML', ...getCancelButton() });
+});
+
+bot.hears('📋 Подразд. списком', (ctx) => {
+  if (!isOwner(ctx)) return;
+  ctx.session.bulkDeptsWizard = true;
+  ctx.reply(`📋 <b>Массовое добавление</b>\n\nРазделители: запятая, ;, новая строка`, { parse_mode: 'HTML', ...getCancelButton() });
+});
+
 bot.hears('🗑 Удалить товар', async (ctx) => {
   if (!isOwner(ctx)) return;
   const items = await nomenclatureModel.getAllItems();
@@ -368,30 +384,6 @@ bot.hears('🗑 Удалить подразделение', async (ctx) => {
   const buttons = depts.map(d => [Markup.button.callback(d.name, `delete_dept_${d.id}`)]);
   buttons.push([Markup.button.callback('❌ Отмена', 'cancel_wizard')]);
   await ctx.reply('🗑 <b>Удаление подразделения</b>\n\nВыберите подразделение для удаления:', { parse_mode: 'HTML', ...Markup.inlineKeyboard(buttons) });
-});
-
-bot.hears('⚙️ Добавить товар', (ctx) => {
-  if (!isOwner(ctx)) return;
-  ctx.session.addItemWizard = { step: 'name' };
-  ctx.reply('➕ Название товара:', getCancelButton());
-});
-
-bot.hears('⚙️ Добавить подразделение', (ctx) => {
-  if (!isOwner(ctx)) return;
-  ctx.session.addDeptWizard = { step: 'name' };
-  ctx.reply('➕ Название подразделения:', getCancelButton());
-});
-
-bot.hears('📋 Товары списком', (ctx) => {
-  if (!isOwner(ctx)) return;
-  ctx.session.bulkItemsWizard = true;
-  ctx.reply(`📋 <b>Массовое добавление</b>\n\nФормат:\n• <code>Тонер TK-1200 - 150</code>\n• <code>Болт М10, 500</code>\n• <code>Гайка М12</code> (0 шт)\n\nРазделители: запятая, ;, новая строка`, { parse_mode: 'HTML', ...getCancelButton() });
-});
-
-bot.hears('📋 Подразд. списком', (ctx) => {
-  if (!isOwner(ctx)) return;
-  ctx.session.bulkDeptsWizard = true;
-  ctx.reply(`📋 <b>Массовое добавление</b>\n\nРазделители: запятая, ;, новая строка`, { parse_mode: 'HTML', ...getCancelButton() });
 });
 
 // ==========================================
@@ -535,7 +527,7 @@ bot.action('search_item', (ctx) => {
   const wiz = ctx.session.wizard;
   if (!wiz) return ctx.answerCbQuery();
   wiz.step = 'typing_item_search';
-  ctx.answerCbQuery('Введите название');
+  ctx.answerCbQuery('Введите');
   ctx.editMessageText('🔍 <b>Поиск</b>\n\nВведите:', { parse_mode: 'HTML' });
 });
 
@@ -697,9 +689,12 @@ bot.action('receipt_search_item', (ctx) => {
   ctx.editMessageText('🔍 <b>Поиск</b>\n\nВведите:', { parse_mode: 'HTML' });
 });
 
+// ==========================================
+// CALLBACK: УДАЛЕНИЕ
+// ==========================================
+
 // Удаление товара: выбор
 bot.action(/delete_item_(\d+)/, async (ctx) => {
-  // Инициализируем deleteWizard если его нет
   if (!ctx.session.deleteWizard) {
     ctx.session.deleteWizard = { step: 'select', type: 'item' };
   }
@@ -756,7 +751,7 @@ bot.action(/confirm_delete_(\d+)/, async (ctx) => {
   }
 });
 
-// Удаление товара: отмена
+// Удаление: отмена
 bot.action('cancel_delete', (ctx) => {
   ctx.session.deleteWizard = null;
   ctx.answerCbQuery();
@@ -766,7 +761,6 @@ bot.action('cancel_delete', (ctx) => {
 
 // Удаление подразделения: выбор
 bot.action(/delete_dept_(\d+)/, async (ctx) => {
-  // Инициализируем deleteWizard если его нет
   if (!ctx.session.deleteWizard) {
     ctx.session.deleteWizard = { step: 'select', type: 'dept' };
   }
