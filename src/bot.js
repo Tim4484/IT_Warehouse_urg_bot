@@ -1014,20 +1014,52 @@ bot.catch((err, ctx) => {
   ctx.reply('⚠️ Ошибка. Попробуйте ещё раз.').catch(() => {});
 });
 
-// Инициализация БД и запуск
-(async () => {
-  try {
-    await initDatabase();
-    await bot.launch();
-    console.log('✅ Бот запущен!');
-    console.log(`👤 Владелец: ${config.OWNER_ID || 'не задан'}`);
-    console.log(`📢 Канал: ${config.MONITORING_CHAT_ID || 'не задан'}`);
-    console.log(`🗄 PostgreSQL: подключён`);
-  } catch (err) {
-    console.error('❌ Ошибка запуска:', err.message);
-    process.exit(1);
+// Функция запуска с retry
+async function startBot(retries = 3, delay = 5000) {
+  for (let i = 0; i < retries; i++) {
+    try {
+      await initDatabase();
+      await bot.launch();
+      console.log('✅ Бот запущен!');
+      console.log(`👤 Владелец: ${config.OWNER_ID || 'не задан'}`);
+      console.log(`📢 Канал: ${config.MONITORING_CHAT_ID || 'не задан'}`);
+      console.log(`🗄 PostgreSQL: подключён`);
+      return;
+    } catch (err) {
+      console.error(`❌ Попытка ${i + 1}/${retries} не удалась:`, err.message);
+      if (i < retries - 1) {
+        console.log(`⏳ Жду ${delay / 1000} сек перед повторной попыткой...`);
+        await new Promise(resolve => setTimeout(resolve, delay));
+      } else {
+        console.error('❌ Все попытки исчерпаны. Завершаю работу.');
+        process.exit(1);
+      }
+    }
   }
-})();
+}
 
-process.once('SIGINT', () => bot.stop('SIGINT'));
-process.once('SIGTERM', () => bot.stop('SIGTERM'));
+// Инициализация БД и запуск
+startBot();
+
+// Graceful shutdown
+function gracefulShutdown(signal) {
+  console.log(`Получен сигнал ${signal}. Завершаю работу...`);
+  bot.stop(signal);
+  setTimeout(() => {
+    console.log('Бот остановлен.');
+    process.exit(0);
+  }, 1000);
+}
+
+process.once('SIGINT', () => gracefulShutdown('SIGINT'));
+process.once('SIGTERM', () => gracefulShutdown('SIGTERM'));
+
+// Обработка необработанных ошибок
+process.on('uncaughtException', (err) => {
+  console.error('Необработанная ошибка:', err);
+  gracefulShutdown('uncaughtException');
+});
+
+process.on('unhandledRejection', (reason, promise) => {
+  console.error('Необработанный rejection:', reason);
+});
