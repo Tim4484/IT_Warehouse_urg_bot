@@ -1015,7 +1015,15 @@ bot.catch((err, ctx) => {
 });
 
 // Функция запуска с retry
-async function startBot(retries = 3, delay = 5000) {
+async function startBot(retries = 5, delay = 10000) {
+  // Очищаем webhook перед запуском
+  try {
+    await bot.telegram.deleteWebhook({ drop_pending_updates: true });
+    console.log('🧹 Webhook очищен');
+  } catch (e) {
+    console.log('⚠️ Не удалось очистить webhook:', e.message);
+  }
+  
   for (let i = 0; i < retries; i++) {
     try {
       await initDatabase();
