@@ -357,13 +357,13 @@ bot.hears('⚙️ Добавить подразделение', (ctx) => {
 bot.hears('📋 Товары списком', (ctx) => {
   if (!isOwner(ctx)) return;
   ctx.session.bulkItemsWizard = true;
-  ctx.reply(`📋 <b>Массовое добавление</b>\n\nФормат:\n• <code>Тонер TK-1200 - 150</code>\n• <code>Болт М10, 500</code>\n• <code>Гайка М12</code> (0 шт)\n\nРазделители: запятая, ;, новая строка`, { parse_mode: 'HTML', ...getCancelButton() });
+  ctx.reply(`📋 <b>Массовое добавление товаров</b>\n\nФормат (каждый товар с новой строки):\n<code>Название, количество</code>\n\nПример:\n<code>Тонер картридж TK-1200, 150\nТонер картридж TK-1170, 100\nТонер картридж TK-3200, 5</code>`, { parse_mode: 'HTML', ...getCancelButton() });
 });
 
 bot.hears('📋 Подразд. списком', (ctx) => {
   if (!isOwner(ctx)) return;
   ctx.session.bulkDeptsWizard = true;
-  ctx.reply(`📋 <b>Массовое добавление</b>\n\nРазделители: запятая, ;, новая строка`, { parse_mode: 'HTML', ...getCancelButton() });
+  ctx.reply(`📋 <b>Массовое добавление подразделений</b>\n\nФормат (каждое подразделение с новой строки):\n<code>Название подразделения</code>\n\nПример:\n<code>Буровая бригада №1\nБуровая бригада №2\nЦех №1</code>`, { parse_mode: 'HTML', ...getCancelButton() });
 });
 
 bot.hears('🗑 Удалить товар', async (ctx) => {
@@ -423,13 +423,13 @@ bot.command('adddept', (ctx) => {
 bot.command('additems', (ctx) => {
   if (!isOwner(ctx)) return;
   ctx.session.bulkItemsWizard = true;
-  ctx.reply(`📋 Отправьте список товаров`, { parse_mode: 'HTML', ...getCancelButton() });
+  ctx.reply(`📋 <b>Массовое добавление товаров</b>\n\nФормат (каждый товар с новой строки):\n<code>Название, количество</code>\n\nПример:\n<code>Тонер картридж TK-1200, 150\nТонер картридж TK-1170, 100\nТонер картридж TK-3200, 5</code>`, { parse_mode: 'HTML', ...getCancelButton() });
 });
 
 bot.command('adddepts', (ctx) => {
   if (!isOwner(ctx)) return;
   ctx.session.bulkDeptsWizard = true;
-  ctx.reply(`📋 Отправьте список подразделений`, { parse_mode: 'HTML', ...getCancelButton() });
+  ctx.reply(`📋 <b>Массовое добавление подразделений</b>\n\nФормат (каждое подразделение с новой строки):\n<code>Название подразделения</code>\n\nПример:\n<code>Буровая бригада №1\nБуровая бригада №2\nЦех №1</code>`, { parse_mode: 'HTML', ...getCancelButton() });
 });
 
 bot.command('export', async (ctx) => {
@@ -948,14 +948,20 @@ bot.on('text', async (ctx) => {
   // Bulk items
   if (ctx.session.bulkItemsWizard) {
     ctx.session.bulkItemsWizard = false;
-    const lines = text.split(/[\n,;]/).map(l => l.trim()).filter(l => l.length > 0);
+    const lines = text.split('\n').map(l => l.trim()).filter(l => l.length > 0);
     let added = 0, skipped = 0;
     for (const line of lines) {
       try {
         let name = line, qty = 0;
-        const match = line.match(/^(.+?)[\s,-]+(\d+(?:\.\d+)?)\s*(?:шт|кг|л|м)?$/i);
-        if (match) { name = match[1].trim(); qty = parseFloat(match[2]); }
-        name = name.replace(/[-,]$/, '').trim();
+        // Формат: "Название, количество"
+        const parts = line.split(',');
+        if (parts.length >= 2) {
+          name = parts[0].trim();
+          qty = parseFloat(parts[1].trim()) || 0;
+        } else {
+          name = line.trim();
+          qty = 0;
+        }
         if (name.length === 0) continue;
         await nomenclatureModel.addItem(name, 'шт', qty);
         added++;
@@ -968,7 +974,7 @@ bot.on('text', async (ctx) => {
   // Bulk departments
   if (ctx.session.bulkDeptsWizard) {
     ctx.session.bulkDeptsWizard = false;
-    const lines = text.split(/[\n,;]/).map(l => l.trim()).filter(l => l.length > 0);
+    const lines = text.split('\n').map(l => l.trim()).filter(l => l.length > 0);
     let added = 0, skipped = 0;
     for (const line of lines) {
       try { await departmentsModel.addDepartment(line); added++; } catch (e) { if (e.message.includes('UNIQUE')) skipped++; }
