@@ -747,7 +747,13 @@ bot.action(/^confirm_delete_(\d+)$/, async (ctx) => {
     ctx.reply('Готово!', getMenu(ctx));
   } catch (err) {
     ctx.answerCbQuery('❌ Ошибка');
-    ctx.reply('❌ Не удалось удалить: ' + err.message);
+    ctx.reply(
+      `⚠️ <b>Невозможно удалить</b>\n\n` +
+      `📦 ${escapeHtml(item.name)}\n\n` +
+      `${err.message}\n\n` +
+      `Сначала удалите связанные транзакции или используйте команду /export для экспорта истории.`,
+      { parse_mode: 'HTML' }
+    );
   }
 });
 
@@ -811,7 +817,13 @@ bot.action(/^confirm_delete_dept_(\d+)$/, async (ctx) => {
     ctx.reply('Готово!', getMenu(ctx));
   } catch (err) {
     ctx.answerCbQuery('❌ Ошибка');
-    ctx.reply('❌ Не удалось удалить: ' + err.message);
+    ctx.reply(
+      `⚠️ <b>Невозможно удалить</b>\n\n` +
+      `🏢 ${escapeHtml(dept.name)}\n\n` +
+      `${err.message}\n\n` +
+      `Сначала удалите связанные транзакции или используйте команду /export для экспорта истории.`,
+      { parse_mode: 'HTML' }
+    );
   }
 });
 

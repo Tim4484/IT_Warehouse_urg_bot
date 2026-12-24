@@ -46,9 +46,36 @@ async function addDepartment(name, code = '') {
 }
 
 /**
+ * Проверить есть ли транзакции с этим подразделением
+ */
+async function hasTransactions(id) {
+  const result = await pool.query(
+    'SELECT COUNT(*) as count FROM transactions WHERE department_id = $1',
+    [id]
+  );
+  return parseInt(result.rows[0].count) > 0;
+}
+
+/**
+ * Получить количество транзакций с этим подразделением
+ */
+async function getTransactionCount(id) {
+  const result = await pool.query(
+    'SELECT COUNT(*) as count FROM transactions WHERE department_id = $1',
+    [id]
+  );
+  return parseInt(result.rows[0].count);
+}
+
+/**
  * Удалить подразделение
  */
 async function deleteDepartment(id) {
+  const hasTrans = await hasTransactions(id);
+  if (hasTrans) {
+    const count = await getTransactionCount(id);
+    throw new Error(`Подразделение используется в ${count} транзакциях. Удаление невозможно.`);
+  }
   await pool.query('DELETE FROM departments WHERE id = $1', [id]);
 }
 
