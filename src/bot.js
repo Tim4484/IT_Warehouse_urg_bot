@@ -188,6 +188,29 @@ function getPinButtons(items) {
   return Markup.inlineKeyboard(buttons);
 }
 
+function getDeleteDeptButtons(depts, page = 0) {
+  const perPage = 6;
+  const start = page * perPage;
+  const pageDepts = depts.slice(start, start + perPage);
+  const totalPages = Math.ceil(depts.length / perPage);
+  
+  const buttons = pageDepts.map(d => [Markup.button.callback(d.name, `delete_dept_${d.id}`)]);
+  
+  const nav = [];
+  if (page > 0) nav.push(Markup.button.callback('◀️', `delete_depts_page_${page - 1}`));
+  if (page < totalPages - 1) nav.push(Markup.button.callback('▶️', `delete_depts_page_${page + 1}`));
+  if (nav.length > 0) buttons.push(nav);
+  
+  buttons.push([Markup.button.callback('❌ Отмена', 'cancel_wizard')]);
+  return buttons;
+}
+
+function buildDeleteDeptMessage(depts, page = 0) {
+  const perPage = 6;
+  const totalPages = Math.ceil(depts.length / perPage);
+  return `🗑 <b>Удаление подразделения</b>\n\nСтр. ${page + 1} из ${totalPages} (всего: ${depts.length})\n\nВыберите подразделение для удаления:`;
+}
+
 function getReceiptItemButtons(items, page = 0) {
   const perPage = 4;
   const pageItems = items.slice(page * perPage, (page + 1) * perPage);
@@ -415,10 +438,12 @@ bot.hears('🗑 Удалить подразделение', async (ctx) => {
   if (!isOwner(ctx)) return;
   const depts = await departmentsModel.getAllDepartments();
   if (depts.length === 0) { ctx.reply('📭 Нет подразделений.'); return; }
-  ctx.session.deleteWizard = { step: 'select', type: 'dept' };
-  const buttons = depts.map(d => [Markup.button.callback(d.name, `delete_dept_${d.id}`)]);
-  buttons.push([Markup.button.callback('❌ Отмена', 'cancel_wizard')]);
-  await ctx.reply('🗑 <b>Удаление подразделения</b>\n\nВыберите подразделение для удаления:', { parse_mode: 'HTML', ...Markup.inlineKeyboard(buttons) });
+  ctx.session.deleteWizard = { step: 'select', type: 'dept', page: 0 };
+  const buttons = getDeleteDeptButtons(depts, 0);
+  await ctx.reply(
+    buildDeleteDeptMessage(depts, 0),
+    { parse_mode: 'HTML', ...Markup.inlineKeyboard(buttons) }
+  );
 });
 
 // ==========================================
@@ -513,10 +538,12 @@ bot.command('deletedept', async (ctx) => {
   if (!isOwner(ctx)) return;
   const depts = await departmentsModel.getAllDepartments();
   if (depts.length === 0) { ctx.reply('📭 Нет подразделений.'); return; }
-  ctx.session.deleteWizard = { step: 'select', type: 'dept' };
-  const buttons = depts.map(d => [Markup.button.callback(d.name, `delete_dept_${d.id}`)]);
-  buttons.push([Markup.button.callback('❌ Отмена', 'cancel_wizard')]);
-  await ctx.reply('🗑 <b>Удаление подразделения</b>\n\nВыберите подразделение:', { parse_mode: 'HTML', ...Markup.inlineKeyboard(buttons) });
+  ctx.session.deleteWizard = { step: 'select', type: 'dept', page: 0 };
+  const buttons = getDeleteDeptButtons(depts, 0);
+  await ctx.reply(
+    buildDeleteDeptMessage(depts, 0),
+    { parse_mode: 'HTML', ...Markup.inlineKeyboard(buttons) }
+  );
 });
 
 bot.command('admins', (ctx) => {
@@ -923,7 +950,7 @@ bot.action('cancel_delete', (ctx) => {
 // Удаление подразделения: выбор
 bot.action(/^delete_dept_(\d+)$/, async (ctx) => {
   if (!ctx.session.deleteWizard) {
-    ctx.session.deleteWizard = { step: 'select', type: 'dept' };
+    ctx.session.deleteWizard = { step: 'select', type: 'dept', page: 0 };
   }
   
   const dw = ctx.session.deleteWizard;
@@ -944,6 +971,24 @@ bot.action(/^delete_dept_(\d+)$/, async (ctx) => {
     `⚠️ <b>Подтвердите удаление</b>\n\n` +
     `🏢 ${escapeHtml(dept.name)}\n\n` +
     `Удалить это подразделение?`,
+    { parse_mode: 'HTML', ...Markup.inlineKeyboard(buttons) }
+  );
+});
+
+// Навигация по страницам подразделений при удалении
+bot.action(/^delete_depts_page_(\d+)$/, async (ctx) => {
+  const dw = ctx.session.deleteWizard;
+  if (!dw) return ctx.answerCbQuery();
+  
+  const page = parseInt(ctx.match[1]);
+  dw.page = page;
+  ctx.answerCbQuery();
+  
+  const depts = await departmentsModel.getAllDepartments();
+  const buttons = getDeleteDeptButtons(depts, page);
+  
+  ctx.editMessageText(
+    buildDeleteDeptMessage(depts, page),
     { parse_mode: 'HTML', ...Markup.inlineKeyboard(buttons) }
   );
 });
