@@ -99,9 +99,36 @@ async function togglePopular(id) {
 }
 
 /**
+ * Проверить есть ли транзакции с этим товаром
+ */
+async function hasTransactions(id) {
+  const result = await pool.query(
+    'SELECT COUNT(*) as count FROM transactions WHERE item_id = $1',
+    [id]
+  );
+  return parseInt(result.rows[0].count) > 0;
+}
+
+/**
+ * Получить количество транзакций с этим товаром
+ */
+async function getTransactionCount(id) {
+  const result = await pool.query(
+    'SELECT COUNT(*) as count FROM transactions WHERE item_id = $1',
+    [id]
+  );
+  return parseInt(result.rows[0].count);
+}
+
+/**
  * Удалить товар
  */
 async function deleteItem(id) {
+  const hasTrans = await hasTransactions(id);
+  if (hasTrans) {
+    const count = await getTransactionCount(id);
+    throw new Error(`Товар используется в ${count} транзакциях. Удаление невозможно.`);
+  }
   await pool.query('DELETE FROM nomenclature WHERE id = $1', [id]);
 }
 
