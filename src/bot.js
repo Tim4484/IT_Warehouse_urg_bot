@@ -648,14 +648,15 @@ bot.action(/qty_(\d+)/, async (ctx) => {
     quantity: qty
   });
   
-  ctx.answerCbQuery(`✅ Добавлено: ${qty} ${wiz.selectedItem.unit}`);
+  ctx.answerCbQuery(`✅ ${qty} ${wiz.selectedItem.unit}`);
   
-  // Возвращаемся к выбору товаров
-  wiz.step = 'select_item';
-  const items = await nomenclatureModel.getItemsForWizard();
+  // Переходим к выбору подразделения
+  wiz.step = 'select_department';
+  wiz.deptPage = 0;
+  const depts = await departmentsModel.getAllDepartments();
   ctx.editMessageText(
-    buildItemSelectionMessage(items, 0, wiz.selectedItems),
-    { parse_mode: 'HTML', ...getItemButtons(items, 0, wiz.selectedItems) }
+    buildDeptSelectionMessage(wiz.selectedItems, depts, 0),
+    { parse_mode: 'HTML', ...getDeptButtons(depts, 0) }
   );
 });
 
@@ -1111,16 +1112,13 @@ bot.on('text', async (ctx) => {
       quantity: qty
     });
     
-    // Возвращаемся к выбору товаров
-    wiz.step = 'select_item';
-    const items = await nomenclatureModel.getItemsForWizard();
+    // Переходим к выбору подразделения
+    wiz.step = 'select_department';
+    wiz.deptPage = 0;
+    const depts = await departmentsModel.getAllDepartments();
     ctx.reply(
-      `✅ Добавлено: ${qty} ${wiz.selectedItem.unit}`,
-      { parse_mode: 'HTML' }
-    );
-    ctx.reply(
-      buildItemSelectionMessage(items, 0, wiz.selectedItems),
-      { parse_mode: 'HTML', ...getItemButtons(items, 0, wiz.selectedItems) }
+      buildDeptSelectionMessage(wiz.selectedItems, depts, 0),
+      { parse_mode: 'HTML', ...getDeptButtons(depts, 0) }
     );
     return;
   }
